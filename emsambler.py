@@ -44,6 +44,15 @@ INSTRUCCIONES_B = {
     "bge": {"funct3": 0b101},
 }
 
+INSTRUCCIONES_U = {
+    "lui":   {"opcode": 0b0110111},
+    "auipc": {"opcode": 0b0010111},
+}
+
+INSTRUCCIONES_J = {
+    "jal": {"opcode": 0b1101111},
+}
+
 # --- FUNCIONES AUXILIARES DE PARSEO ---
 def obtener_numero_registro(reg_str: str) -> int:
     """
@@ -224,7 +233,12 @@ def codificar_load(mnemonico: str, partes: list) -> int:
         (rd  << 7)  |
         0b0000011
     )
-    
+
+#2.3 FORMATO TIPO S (Almacenamiento en memoria: sw, sh, sb)
+#31       25 24   20 19   15 14    12 11       7 6        0
+#+-----------+-------+-------+--------+----------+----------+
+#| imm[11:5] |  rs2  |  rs1  | funct3 | imm[4:0] |  opcode  |  <-- codificar_tipo_s
+#+-----------+-------+--------+-------+----------+----------+
 def codificar_tipo_s(mnemonico: str, partes: list) -> int:
     """
     Codifica una instrucción de tipo S (almacenamiento en memoria).
@@ -236,7 +250,6 @@ def codificar_tipo_s(mnemonico: str, partes: list) -> int:
     Returns:
         Entero de 32 bits con la instrucción codificada.
     """
-    # Sintaxis: sw rs2, offset(rs1)
     rs2 = obtener_numero_registro(partes[1])
     offset, rs1 = parsear_memoria(partes[2])
 
@@ -300,6 +313,72 @@ def codificar_tipo_b(mnemonico: str, partes: list, etiquetas: dict, pc_actual: i
         0b1100011
     )
 
+#31                                 12 11    7 6        0
+#+-------------------------------------+-------+----------+
+#|              imm[31:12]             |  rd   |  opcode  |
+#+-------------------------------------+-------+----------+
+#                20 bits                 5 bits    7 bits
+def codificar_tipo_u(mnemonico: str, partes: list) -> int:
+    """
+    Codifica una instrucción de tipo U.
+
+    Args:
+        mnemonico: Nombre de la instrucción, por ejemplo "lui".
+        partes: Partes separadas de la instrucción.
+
+    Returns:
+        Entero de 32 bits con la instrucción codificada.
+    """
+    # Sintaxis: lui rd, imm20
+    rd    = obtener_numero_registro(partes[1])
+    imm20 = int(partes[2], 0) & 0xFFFFF  # Máscara de 20 bits (cinco F)
+
+    return (
+        (imm20 << 12) |
+        (rd    << 7)  |
+        INSTRUCCIONES_U[mnemonico]["opcode"]
+    )
+
+#31   30         21   20   19         12 11    7 6        0
+#+----+-------------+------+-------------+-------+----------+
+#|imm |  imm[10:1]  | imm  |  imm[19:12] |  rd   |  opcode  |
+#|[20]|             | [11] |             |       |          |
+#+----+-------------+------+-------------+-------+----------+
+#1bit    10 bits     1bit     8 bits     5 bits    7 bits   (opcode = 1101111)
+def codificar_tipo_j(mnemonico: str, partes: list, etiquetas: dict, pc_actual: int) -> int:
+    """
+    Codifica una instrucción de tipo J.
+
+    Args:
+        mnemonico: Nombre de la instrucción, por ejemplo "jal".
+        partes: Partes separadas de la instrucción.
+        etiquetas: Direcciones asociadas a cada etiqueta.
+        pc_actual: Dirección de memoria de la instrucción.
+
+    Returns:
+        Entero de 32 bits con la instrucción codificada.
+    """
+    # Sintaxis: jal rd, etiqueta
+    rd = obtener_numero_registro(partes[1])
+    destino = partes[2]
+
+    offset = etiquetas[destino] - pc_actual if destino in etiquetas else int(destino, 0)
+
+    # Extraemos los 4 bloques del offset usando nuestra regla (>> X) & MASCARA
+    imm_20    = (offset >> 20) & 0x1
+    imm_10_1  = (offset >> 1)  & 0x3FF
+    imm_11    = (offset >> 11) & 0x1
+    imm_19_12 = (offset >> 12) & 0xFF
+
+    return (
+        (imm_20    << 31) |
+        (imm_10_1  << 21) |
+        (imm_11    << 20) |
+        (imm_19_12 << 12) |
+        (rd        << 7)  |
+        INSTRUCCIONES_J[mnemonico]["opcode"]
+    )
+
 # --- PASADAS DEL ENSAMBLADOR ---
 def mapear_etiquetas(lineas_codigo):
     """
@@ -359,6 +438,10 @@ def traducir_instrucciones(etiquetas, instrucciones_limpias):
             cod = codificar_tipo_s(mnemonico, partes)
         elif mnemonico in INSTRUCCIONES_B:
             cod = codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual)
+        elif mnemonico in INSTRUCCIONES_U:
+            cod = codificar_tipo_u(mnemonico, partes)
+        elif mnemonico in INSTRUCCIONES_J:
+            cod = codificar_tipo_j(mnemonico, partes, etiquetas, pc_actual)
 
         else:
             raise ValueError(f"Instrucción desconocida en 0x{pc_actual:02x}: {mnemonico}")
@@ -383,9 +466,11 @@ def ensamblar_programa(lineas_codigo):
 
 # --- PRUEBA ---
 programa = [
+    "sw x1, 12(x2)   # Guarda x1 en la dirección [x2 + 12]",
+    "lw x3, -4(x2)   # Carga en x3 desde la dirección [x2 - 4]",
     "slli x3, x1, 2   # Multiplica x1 por 4",
     "srli x4, x1, 2   # Divide x1 entre 4 (lógico: funct7 = 0000000)",
-    "srai x5, x1, 2   # Divide x1 entre 4 (aritmético: funct7 = 0100000)"
+    "srai x5, x1, 2   # Divide x1 entre 4 (aritmético: funct7 = 0100000)",
     "addi x1, x0, 3      # Contador = 3",
     "bucle:",
     "addi x1, x1, -1     # Resta 1 al contador",
@@ -397,5 +482,5 @@ tabla_etiquetas, binario_final = ensamblar_programa(programa)
 
 print("Tabla de símbolos (Etiquetas):", tabla_etiquetas)
 print("-" * 65)
-for pc, inst, cod in binario_final:
+for pc, inst, cod in binario_final: 
     print(f"0x{pc:02x} | {inst:<22} | 0x{cod:08x}")
