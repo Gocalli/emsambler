@@ -82,6 +82,9 @@ def obtener_numero_registro(reg_str: str) -> int:
         ValueError: Si el registro no empieza con "x" o está fuera de rango.
     """
     reg_str = reg_str.strip().lower()
+    
+    if reg_str in ALIAS_REGISTROS:
+        return ALIAS_REGISTROS[reg_str]
     if not reg_str.startswith("x"):
         raise ValueError(f"Registro inválido: {reg_str}")
     num = int(reg_str[1:])
@@ -480,6 +483,9 @@ def ensamblar_programa(lineas_codigo):
 
 # --- PRUEBA ---
 programa = [
+    "addi sp, sp, -8      # Reserva 8 bytes en la pila (x2)",
+    "sw   ra, 4(sp)       # Guarda la dirección de retorno (x1) en la pila",
+    "addi a0, zero, 10    # Carga 10 en el primer argumento (x10)",
     "lui x5, 0x12345      # Carga 0x12345000 en x5",
     "jal x1, bucle        # Guarda dirección de retorno en x1 y salta a 'bucle'",
     "sw x1, 12(x2)   # Guarda x1 en la dirección [x2 + 12]",
