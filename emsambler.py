@@ -21,6 +21,22 @@ INSTRUCCIONES_I_SHIFT = {
     "srai": {"funct3": 0b101, "funct7": 0b0100000},
 }
 
+# TIPO I - Carga de Memoria / Loads (opcode = 0b0000011)
+INSTRUCCIONES_LOAD = {
+    "lb":  {"funct3": 0b000},
+    "lh":  {"funct3": 0b001},
+    "lw":  {"funct3": 0b010},
+    "lbu": {"funct3": 0b100},
+    "lhu": {"funct3": 0b101},
+}
+
+# TIPO S - Guardado en Memoria / Stores (opcode = 0b0100011)
+INSTRUCCIONES_S = {
+    "sb": {"funct3": 0b000},
+    "sh": {"funct3": 0b001},
+    "sw": {"funct3": 0b010},
+}
+
 INSTRUCCIONES_B = {
     "beq": {"funct3": 0b000},
     "bne": {"funct3": 0b001},
@@ -50,7 +66,7 @@ def obtener_numero_registro(reg_str: str) -> int:
         raise ValueError(f"Registro fuera de rango (0-31): {reg_str}")
     return num
 
-def limpiar_linea(linea):
+def limpiar_linea(linea: str) -> str:
     """
     Elimina comentarios y espacios de una línea de ensamblador.
 
@@ -65,6 +81,27 @@ def limpiar_linea(linea):
         linea = linea.split("#")[0]
     return linea.strip()
 
+def parsear_memoria(operando_mem: str) -> tuple[int, int]:
+    """
+    Convierte '8(x2)' o '-4(x10)' en una tupla (offset, rs1) -> (8, 2) o (-4, 10).
+    
+    Args:
+        operando_mem: Cadena en formato 'offset(rs1)'.
+    
+    Returns:
+        Tupla (offset, rs1) donde offset es un entero y rs1 es el número del registro.
+    """
+    # 1. Quitamos el paréntesis de cierre ')' -> '8(x2'
+    # 2. Dividimos por el paréntesis de apertura '(' -> ['8', 'x2']
+    partes = operando_mem.replace(")", "").split("(")
+    
+    if len(partes) != 2:
+        raise ValueError(f"Formato de memoria inválido (esperado offset(rs1)): {operando_mem}")
+    
+    offset = int(partes[0], 0)
+    rs1 = obtener_numero_registro(partes[1])
+    return offset, rs1
+
 # --- CODIFICADORES POR FORMATO ---
 
 # 1. FORMATO TIPO R (Operaciones entre registros: add, sub, xor, or, and)
@@ -73,7 +110,7 @@ def limpiar_linea(linea):
 # |  funct7   |  rs2  |  rs1  | funct3 |  rd   |  opcode  |
 # +-----------+-------+-------+--------+-------+----------+
 #    7 bits    5 bits  5 bits   3 bits  5 bits    7 bits   (opcode = 0110011)
-def codificar_tipo_r(mnemonico, partes):
+def codificar_tipo_r(mnemonico: str, partes: list) -> int:
     """
     Codifica una instrucción de tipo R.
 
@@ -102,7 +139,7 @@ def codificar_tipo_r(mnemonico, partes):
 # |      imm[11:0]      |  rs1  | funct3 |  rd   |  opcode  |
 # +---------------------+-------+--------+-------+----------+
 #         12 bits        5 bits   3 bits  5 bits    7 bits   (opcode = 0010011 / 0000011)
-def codificar_tipo_i(mnemonico, partes):
+def codificar_tipo_i(mnemonico: str, partes: list) -> int:
     """
     Codifica una instrucción de tipo I.
 
@@ -129,7 +166,7 @@ def codificar_tipo_i(mnemonico, partes):
 #|  funct7   | shamt |  rs1  | funct3 |  rd   |  opcode  |
 #+----------+-------+-------+--------+-------+-----------+
 #  7 bits    5 bits  5 bits   3 bits  5 bits    7 bits   (opcode = 0010011)
-def codificar_tipo_i_shift(mnemonico, partes):
+def codificar_tipo_i_shift(mnemonico: str, partes: list) -> int:
     """
     Codifica una instrucción de tipo I para desplazamientos.
 
