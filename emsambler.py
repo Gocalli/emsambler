@@ -466,6 +466,8 @@ def ensamblar_programa(lineas_codigo):
 
 # --- PRUEBA ---
 programa = [
+    "lui x5, 0x12345      # Carga 0x12345000 en x5",
+    "jal x1, bucle        # Guarda dirección de retorno en x1 y salta a 'bucle'",
     "sw x1, 12(x2)   # Guarda x1 en la dirección [x2 + 12]",
     "lw x3, -4(x2)   # Carga en x3 desde la dirección [x2 - 4]",
     "slli x3, x1, 2   # Multiplica x1 por 4",
