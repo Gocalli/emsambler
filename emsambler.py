@@ -124,6 +124,39 @@ def codificar_tipo_i(mnemonico, partes):
         0b0010011
     )
 
+#31       25 24   20 19   15 14    12 11    7 6        0
+#+-----------+-------+-------+--------+-------+----------+
+#|  funct7   | shamt |  rs1  | funct3 |  rd   |  opcode  |
+#+----------+-------+-------+--------+-------+-----------+
+#  7 bits    5 bits  5 bits   3 bits  5 bits    7 bits   (opcode = 0010011)
+def codificar_tipo_i_shift(mnemonico, partes):
+    """
+    Codifica una instrucción de tipo I para desplazamientos.
+
+    Args:
+        mnemonico: Nombre de la instrucción, por ejemplo "slli".
+        partes: Partes separadas de la instrucción.
+
+    Returns:
+        Entero de 32 bits con la instrucción codificada.
+    """
+    rd    = obtener_numero_registro(partes[1])
+    rs1   = obtener_numero_registro(partes[2])
+    shamt = int(partes[3], 0)
+
+    # Validamos que el desplazamiento esté entre 0 y 31 (5 bits)
+    if shamt < 0 or shamt > 31:
+        raise ValueError(f"Desplazamiento fuera de rango (0-31): {shamt}")
+
+    return (
+        (INSTRUCCIONES_I_SHIFT[mnemonico]["funct7"] << 25) |
+        (shamt << 20) |
+        (rs1   << 15) |
+        (INSTRUCCIONES_I_SHIFT[mnemonico]["funct3"] << 12) |
+        (rd    << 7)  |
+        0b0010011
+    )
+
 # 3. FORMATO TIPO B (Saltos condicionales / Branch: beq, bne, blt, bge)
 #  31   30       25 24   20 19   15 14    12 11      8   7   6        0
 # +----+-----------+-------+-------+--------+---------+-----+----------+
@@ -217,6 +250,8 @@ def traducir_instrucciones(etiquetas, instrucciones_limpias):
             cod = codificar_tipo_r(mnemonico, partes)
         elif mnemonico in INSTRUCCIONES_I:
             cod = codificar_tipo_i(mnemonico, partes)
+        elif mnemonico in INSTRUCCIONES_I_SHIFT:          
+            cod = codificar_tipo_i_shift(mnemonico, partes)
         elif mnemonico in INSTRUCCIONES_B:
             cod = codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual)
         else:
