@@ -159,7 +159,8 @@ def codificar_tipo_i(mnemonico: str, partes: list) -> int:
         0b0010011
     )
 
-#31       25 24   20 19   15 14    12 11    7 6        0
+# 2.1 FORMATO TIPO I (Desplazamientos / Shifts: slli, srli, srai)
+# 31       25 24   20 19   15 14    12 11    7 6        0
 #+-----------+-------+-------+--------+-------+----------+
 #|  funct7   | shamt |  rs1  | funct3 |  rd   |  opcode  |
 #+----------+-------+-------+--------+-------+-----------+
@@ -190,6 +191,38 @@ def codificar_tipo_i_shift(mnemonico: str, partes: list) -> int:
         (INSTRUCCIONES_I_SHIFT[mnemonico]["funct3"] << 12) |
         (rd    << 7)  |
         0b0010011
+    )
+
+# 2.2 FORMATO TIPO I (Cargas de memoria: lw, lh, lb)
+#31                 20 19   15 14    12 11    7 6        0
+#+---------------------+-------+--------+-------+----------+
+#|     offset[11:0]    |  rs1  | funct3 |  rd   |  opcode  |  <-- codificar_load
+#+---------------------+-------+--------+-------+----------+
+def codificar_load(mnemonico: str, partes: list) -> int:
+    """
+    Codifica una instrucción de carga de memoria (tipo I).
+    
+    Args:
+        mnemonico: Nombre de la instrucción, por ejemplo "lw".
+        partes: Partes separadas de la instrucción.
+        
+    Returns:
+        Entero de 32 bits con la instrucción codificada.
+    """
+    # Sintaxis: lw rd, offset(rs1)
+    rd = obtener_numero_registro(partes[1])
+    offset, rs1 = parsear_memoria(partes[2])
+
+    if offset < -2048 or offset > 2047:
+        raise ValueError(f"Offset fuera de rango (-2048 a 2047): {offset}")
+
+    imm = offset & 0xFFF
+    return (
+        (imm << 20) |
+        (rs1 << 15) |
+        (INSTRUCCIONES_LOAD[mnemonico]["funct3"] << 12) |
+        (rd  << 7)  |
+        0b0000011
     )
 
 # 3. FORMATO TIPO B (Saltos condicionales / Branch: beq, bne, blt, bge)
@@ -289,6 +322,8 @@ def traducir_instrucciones(etiquetas, instrucciones_limpias):
             cod = codificar_tipo_i_shift(mnemonico, partes)
         elif mnemonico in INSTRUCCIONES_B:
             cod = codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual)
+        elif mnemonico in INSTRUCCIONES_LOAD:
+            cod = codificar_load(mnemonico, partes)
         else:
             raise ValueError(f"Instrucción desconocida en 0x{pc_actual:02x}: {mnemonico}")
 
