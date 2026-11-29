@@ -43,9 +43,11 @@ def codificar_tipo_r(mnemonico, partes):
     rs2 = obtener_numero_registro(partes[3])
     return (
         (INSTRUCCIONES_R[mnemonico]["funct7"] << 25) |
-        (rs2 << 20) | (rs1 << 15) |
+        (rs2 << 20) |
+        (rs1 << 15) |
         (INSTRUCCIONES_R[mnemonico]["funct3"] << 12) |
-        (rd << 7) | 0b0110011
+        (rd << 7) |
+        0b0110011
     )
 
 def codificar_tipo_i(mnemonico, partes):
@@ -53,9 +55,11 @@ def codificar_tipo_i(mnemonico, partes):
     rs1 = obtener_numero_registro(partes[2])
     imm = int(partes[3]) & 0xFFF
     return (
-        (imm << 20) | (rs1 << 15) |
+        (imm << 20) |
+        (rs1 << 15) |
         (INSTRUCCIONES_I[mnemonico]["funct3"] << 12) |
-        (rd << 7) | 0b0010011
+        (rd << 7) |
+        0b0010011
     )
 
 def codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual):
@@ -71,10 +75,13 @@ def codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual):
     imm_11   = (offset >> 11) & 0x1
 
     return (
-        (imm_12   << 31) | (imm_10_5 << 25) |
-        (rs2      << 20) | (rs1      << 15) |
+        (imm_12   << 31) |
+        (imm_10_5 << 25) |
+        (rs2      << 20) |
+        (rs1      << 15) |
         (INSTRUCCIONES_B[mnemonico]["funct3"] << 12) |
-        (imm_4_1  << 8)  | (imm_11   << 7)  |
+        (imm_4_1  << 8)  |
+        (imm_11   << 7)  |
         0b1100011
     )
 
@@ -117,7 +124,7 @@ def traducir_instrucciones(etiquetas, instrucciones_limpias):
 
         resultado.append((pc_actual, linea, cod))
 
-    return resultado  # <-- ¡Este return era el que faltaba!
+    return resultado 
 
 def ensamblar_programa(lineas_codigo):
     etiquetas, instrucciones_limpias = mapear_etiquetas(lineas_codigo)
