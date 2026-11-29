@@ -48,6 +48,13 @@ def limpiar_linea(linea):
     return linea.strip()
 
 # --- CODIFICADORES POR FORMATO ---
+
+# 1. FORMATO TIPO R (Operaciones entre registros: add, sub, xor, or, and)
+#  31       25 24   20 19   15 14    12 11    7 6        0
+# +-----------+-------+-------+--------+-------+----------+
+# |  funct7   |  rs2  |  rs1  | funct3 |  rd   |  opcode  |
+# +-----------+-------+-------+--------+-------+----------+
+#    7 bits    5 bits  5 bits   3 bits  5 bits    7 bits   (opcode = 0110011)
 def codificar_tipo_r(mnemonico, partes):
     """
     Codifica una instrucción de tipo R (registro).
@@ -67,6 +74,12 @@ def codificar_tipo_r(mnemonico, partes):
         0b0110011
     )
 
+# 2. FORMATO TIPO I (Inmediatos y Cargas de memoria: addi, andi, lw)
+#  31                 20 19   15 14    12 11    7 6        0
+# +---------------------+-------+--------+-------+----------+
+# |      imm[11:0]      |  rs1  | funct3 |  rd   |  opcode  |
+# +---------------------+-------+--------+-------+----------+
+#         12 bits        5 bits   3 bits  5 bits    7 bits   (opcode = 0010011 / 0000011)
 def codificar_tipo_i(mnemonico, partes):
     """
     Codifica una instrucción de tipo I (inmediato).
@@ -85,7 +98,14 @@ def codificar_tipo_i(mnemonico, partes):
         0b0010011
     )
 
-def codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual):
+# 3. FORMATO TIPO B (Saltos condicionales / Branch: beq, bne, blt, bge)
+#  31   30       25 24   20 19   15 14    12 11      8   7   6        0
+# +----+-----------+-------+-------+--------+---------+-----+----------+
+# |imm | imm[10:5] |  rs2  |  rs1  | funct3 |imm[4:1] | imm |  opcode  |
+# |[12]|           |       |       |        |         |[11] |          |
+# +----+-----------+-------+-------+--------+---------+-----+----------+
+#  1bit   6 bits    5 bits  5 bits   3 bits   4 bits   1bit    7 bits   (opcode = 1100011)
+def codificar_tipo_b(mnemonico: str, partes: list, etiquetas: dict, pc_actual: int) -> int:
     """"
     Codifica una instrucción de tipo B (branch).
     @param mnemonico: El nombre de la instrucción (por ejemplo, "beq").
