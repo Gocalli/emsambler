@@ -80,7 +80,6 @@ def ensamblar_linea(linea):
             (rd         << 7)  |
             opcode
         )
-
     else:
         raise ValueError(f"Instrucción desconocida: {mnemonico}")
     
