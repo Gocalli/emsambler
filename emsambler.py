@@ -15,6 +15,13 @@ INSTRUCCIONES_I = {
     "andi": {"funct3": 0b111},
 }
 
+INSTRUCCIONES_B = {
+    "beq": {"funct3": 0b000},  # Salta si rs1 == rs2
+    "bne": {"funct3": 0b001},  # Salta si rs1 != rs2
+    "blt": {"funct3": 0b100},  # Salta si rs1 < rs2
+    "bge": {"funct3": 0b101},  # Salta si rs1 >= rs2
+}
+
 def obtener_numero_registro(reg_str):
     """Convierte 'x1' -> 1, 'x31' -> 31. Valida que sea un registro válido."""
     reg_str = reg_str.strip().lower()
@@ -25,6 +32,12 @@ def obtener_numero_registro(reg_str):
     if num < 0 or num > 31:
         raise ValueError(f"Registro fuera de rango (0-31): {reg_str}")
     return num
+
+def limpiar_linea(linea):
+    """Elimina comentarios (#) y espacios sobrantes."""
+    if "#" in linea:
+        linea = linea.split("#")[0]  # Se queda solo con lo que está antes del '#'
+    return linea.strip()
 
 def ensamblar_linea(linea):
     """Toma una línea de texto en ensamblador y devuelve su entero de 32 bits."""
@@ -87,10 +100,10 @@ def ensamblar_linea(linea):
 
 # --- PRUEBA DEL ENSAMBLADOR ---
 codigo_ejemplo = [
-    "add x1, x2, x3",
-    "sub x5, x6, x7",
-    "and x10, x11, x12",
-    "or  x0, x1, x2"
+    "addi x1, x0, 10",    # Carga 10 en x1 (x0 siempre vale 0 en RISC-V)
+    "addi x2, x1, -5",    # Resta 5 a x1 y lo guarda en x2
+    "add  x3, x1, x2",    # Suma x1 + x2 y lo guarda en x3
+    "andi x4, x3, 255"    # Máscara AND con 255
 ]
 
 print(f"{'INSTRUCCIÓN':<20} | {'HEXADECIMAL':<12} | {'BINARIO (32 BITS)'}")
