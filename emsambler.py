@@ -277,6 +277,9 @@ def ensamblar_programa(lineas_codigo):
 
 # --- PRUEBA ---
 programa = [
+    "slli x3, x1, 2   # Multiplica x1 por 4",
+    "srli x4, x1, 2   # Divide x1 entre 4 (lógico: funct7 = 0000000)",
+    "srai x5, x1, 2   # Divide x1 entre 4 (aritmético: funct7 = 0100000)"
     "addi x1, x0, 3      # Contador = 3",
     "bucle:",
     "addi x1, x1, -1     # Resta 1 al contador",
