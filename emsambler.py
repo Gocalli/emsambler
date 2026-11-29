@@ -91,8 +91,6 @@ def parsear_memoria(operando_mem: str) -> tuple[int, int]:
     Returns:
         Tupla (offset, rs1) donde offset es un entero y rs1 es el número del registro.
     """
-    # 1. Quitamos el paréntesis de cierre ')' -> '8(x2'
-    # 2. Dividimos por el paréntesis de apertura '(' -> ['8', 'x2']
     partes = operando_mem.replace(")", "").split("(")
     
     if len(partes) != 2:
