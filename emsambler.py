@@ -224,6 +224,39 @@ def codificar_load(mnemonico: str, partes: list) -> int:
         (rd  << 7)  |
         0b0000011
     )
+    
+def codificar_tipo_s(mnemonico: str, partes: list) -> int:
+    """
+    Codifica una instrucción de tipo S (almacenamiento en memoria).
+
+    Args:
+        mnemonico: Nombre de la instrucción, por ejemplo "sw".
+        partes: Partes separadas de la instrucción.
+
+    Returns:
+        Entero de 32 bits con la instrucción codificada.
+    """
+    # Sintaxis: sw rs2, offset(rs1)
+    rs2 = obtener_numero_registro(partes[1])
+    offset, rs1 = parsear_memoria(partes[2])
+
+    if offset < -2048 or offset > 2047:
+        raise ValueError(f"Offset fuera de rango (-2048 a 2047): {offset}")
+
+    imm = offset & 0xFFF
+
+    # Partimos los 12 bits en dos bloques:
+    imm_11_5 = (imm >> 5) & 0x7F  # 7 bits superiores (0x7F = 1111111)
+    imm_4_0  = imm & 0x1F         # 5 bits inferiores (0x1F = 11111)
+
+    return (
+        (imm_11_5 << 25) |
+        (rs2      << 20) |
+        (rs1      << 15) |
+        (INSTRUCCIONES_S[mnemonico]["funct3"] << 12) |
+        (imm_4_0  << 7)  |
+        0b0100011
+    )
 
 # 3. FORMATO TIPO B (Saltos condicionales / Branch: beq, bne, blt, bge)
 #  31   30       25 24   20 19   15 14    12 11      8   7   6        0
@@ -320,10 +353,13 @@ def traducir_instrucciones(etiquetas, instrucciones_limpias):
             cod = codificar_tipo_i(mnemonico, partes)
         elif mnemonico in INSTRUCCIONES_I_SHIFT:          
             cod = codificar_tipo_i_shift(mnemonico, partes)
-        elif mnemonico in INSTRUCCIONES_B:
-            cod = codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual)
         elif mnemonico in INSTRUCCIONES_LOAD:
             cod = codificar_load(mnemonico, partes)
+        elif mnemonico in INSTRUCCIONES_S:
+            cod = codificar_tipo_s(mnemonico, partes)
+        elif mnemonico in INSTRUCCIONES_B:
+            cod = codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual)
+
         else:
             raise ValueError(f"Instrucción desconocida en 0x{pc_actual:02x}: {mnemonico}")
 
