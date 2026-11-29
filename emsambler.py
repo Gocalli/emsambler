@@ -39,76 +39,107 @@ def limpiar_linea(linea):
         linea = linea.split("#")[0]  # Se queda solo con lo que está antes del '#'
     return linea.strip()
 
-def ensamblar_linea(linea):
-    """Toma una línea de texto en ensamblador y devuelve su entero de 32 bits."""
-    # Limpiamos espacios extra y reemplazamos comas por espacios para separar fácil
-    # Ej: "add x1, x2, x3" -> "add x1  x2  x3" -> ['add', 'x1', 'x2', 'x3']
-    partes = linea.replace(",", " ").split()
+def mapear_etiquetas(lineas_codigo):
+    """Mapea etiquetas a direcciones de memoria (PC)."""
+    etiquetas = {}
+    instrucciones_limpias = []
+    pc = 0
+    for linea in lineas_codigo:
+        linea = limpiar_linea(linea)
+        if not linea:
+            continue  # Salta líneas vacías
+
+        if ":" in linea:
+            partes_etiqueta = linea.split(":", 1)
+            nombre_etiqueta = partes_etiqueta[0].strip()
+            etiquetas[nombre_etiqueta] = pc  # Guardamos la dirección actual
+            linea = partes_etiqueta[1].strip()  # Lo que quede después de ':'
+
+        if linea:
+            instrucciones_limpias.append((pc, linea))  # Tupla (dirección, texto)
+            pc += 4  # Cada instrucción RISC-V avanza 4 bytes
+
+    return etiquetas, instrucciones_limpias
+
+def traducir_instruccion(etiquetas, instrucciones_limpias):
+    """Función placeholder para traducir una instrucción a binario.
+    Esta función se implementará en la función principal ensamblar_programa."""
+    resultado = []
+    for pc_actual, linea in instrucciones_limpias:
+        partes = linea.replace(",", " ").split()
+        mnemonico = partes[0].lower()
+
+        if mnemonico in INSTRUCCIONES_R:
+            rd  = obtener_numero_registro(partes[1])
+            rs1 = obtener_numero_registro(partes[2])
+            rs2 = obtener_numero_registro(partes[3])
+            cod = (
+                (INSTRUCCIONES_R[mnemonico]["funct7"] << 25) |
+                (rs2 << 20) | (rs1 << 15) |
+                (INSTRUCCIONES_R[mnemonico]["funct3"] << 12) |
+                (rd << 7) | 0b0110011
+            )
+        elif mnemonico in INSTRUCCIONES_I:
+            rd  = obtener_numero_registro(partes[1])
+            rs1 = obtener_numero_registro(partes[2])
+            imm = int(partes[3]) & 0xFFF
+            cod = (
+                (imm << 20) | (rs1 << 15) |
+                (INSTRUCCIONES_I[mnemonico]["funct3"] << 12) |
+                (rd << 7) | 0b0010011
+            )
+        elif mnemonico in INSTRUCCIONES_B:
+            rs1 = obtener_numero_registro(partes[1])
+            rs2 = obtener_numero_registro(partes[2])
+            destino = partes[3]
+
+            # Calculamos el salto en bytes
+            if destino in etiquetas:
+                offset = etiquetas[destino] - pc_actual
+            else:
+                offset = int(destino)  # Por si escribieron un número directo
+
+            # Desarmamos el offset en los 4 pedazos del Formato Tipo B
+            imm_12   = (offset >> 12) & 0x1
+            imm_10_5 = (offset >> 5)  & 0x3F
+            imm_4_1  = (offset >> 1)  & 0xF
+            imm_11   = (offset >> 11) & 0x1
+
+            cod = (
+                (imm_12   << 31) |
+                (imm_10_5 << 25) |
+                (rs2      << 20) |
+                (rs1      << 15) |
+                (INSTRUCCIONES_B[mnemonico]["funct3"] << 12) |
+                (imm_4_1  << 8)  |
+                (imm_11   << 7)  |
+                0b1100011
+            )
+        resultado.append((pc_actual, linea, cod))
+        return resultado
+
+def ensamblar_programa(lineas_codigo):
+    """Convierte un programa en ensamblador RISC-V a código binario de 32 bits."""
+    # --- PRIMERA PASADA: Mapear etiquetas ---
+    etiquetas, instrucciones_limpias = mapear_etiquetas(lineas_codigo)
     
-    if not partes:
-        return None  # Si la línea está vacía, la ignoramos
+    # --- SEGUNDA PASADA: Traducir cada instrucción a 32 bits ---
+    resultado = traducir_instruccion(etiquetas, instrucciones_limpias)
 
-    mnemonico = partes[0].lower()
+    return etiquetas, resultado
 
-    if mnemonico in INSTRUCCIONES_R:
-        # Extraemos los operandos en el orden de ensamblador: op rd, rs1, rs2
-        rd  = obtener_numero_registro(partes[1])
-        rs1 = obtener_numero_registro(partes[2])
-        rs2 = obtener_numero_registro(partes[3])
-
-        # Buscamos los códigos fijos en nuestro diccionario
-        opcode = 0b0110011
-        funct3 = INSTRUCCIONES_R[mnemonico]["funct3"]
-        funct7 = INSTRUCCIONES_R[mnemonico]["funct7"]
-
-        # Empaquetamos los 32 bits
-        instruccion = (
-            (funct7 << 25) |
-            (rs2    << 20) |
-            (rs1    << 15) |
-            (funct3 << 12) |
-            (rd     << 7)  |
-            opcode
-        )
-    # CASO 2: Instrucciones Tipo I (ej. addi x1, x2, -5)
-    elif mnemonico in INSTRUCCIONES_I:
-        rd  = obtener_numero_registro(partes[1])
-        rs1 = obtener_numero_registro(partes[2])
-        imm = int(partes[3])  # Convertimos el texto '-5' o '10' a entero
-
-        # Validamos que el número quepa en 12 bits con signo (-2048 a 2047)
-        if imm < -2048 or imm > 2047:
-            raise ValueError(f"Inmediato fuera de rango (-2048 a 2047): {imm}")
-
-        opcode = 0b0010011
-        funct3 = INSTRUCCIONES_I[mnemonico]["funct3"]
-        
-        # Aplicamos máscara de 12 bits (0xFFF) para manejar negativos correctamente
-        imm_12bits = imm & 0xFFF
-
-        return (
-            (imm_12bits << 20) |
-            (rs1        << 15) |
-            (funct3     << 12) |
-            (rd         << 7)  |
-            opcode
-        )
-    else:
-        raise ValueError(f"Instrucción desconocida: {mnemonico}")
-    
-    return instruccion  
-
-# --- PRUEBA DEL ENSAMBLADOR ---
-codigo_ejemplo = [
-    "addi x1, x0, 10",    # Carga 10 en x1 (x0 siempre vale 0 en RISC-V)
-    "addi x2, x1, -5",    # Resta 5 a x1 y lo guarda en x2
-    "add  x3, x1, x2",    # Suma x1 + x2 y lo guarda en x3
-    "andi x4, x3, 255"    # Máscara AND con 255
+# --- PRUEBA DE UN BUCLE REAL EN RISC-V ---
+programa = [
+    "addi x1, x0, 3      # Contador = 3",
+    "bucle:",
+    "addi x1, x1, -1     # Resta 1 al contador",
+    "bne  x1, x0, bucle  # Si x1 != 0, vuelve a 'bucle' (salto hacia atrás: -4 bytes)",
+    "add  x2, x1, x0     # Fin del programa"
 ]
 
-print(f"{'INSTRUCCIÓN':<20} | {'HEXADECIMAL':<12} | {'BINARIO (32 BITS)'}")
-print("-" * 72)
+tabla_etiquetas, binario_final = ensamblar_programa(programa)
 
-for linea in codigo_ejemplo:
-    cod_maquina = ensamblar_linea(linea)
-    print(f"{linea:<20} | 0x{cod_maquina:08x}   | {cod_maquina:032b}")
+print("Tabla de símbolos (Etiquetas):", tabla_etiquetas)
+print("-" * 65)
+for pc, inst, cod in binario_final:
+    print(f"0x{pc:02x} | {inst:<22} | 0x{cod:08x}")
