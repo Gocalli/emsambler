@@ -14,6 +14,13 @@ INSTRUCCIONES_I = {
     "andi": {"funct3": 0b111},
 }
 
+# TIPO I - Desplazamientos / Shifts (opcode = 0b0010011)
+INSTRUCCIONES_I_SHIFT = {
+    "slli": {"funct3": 0b001, "funct7": 0b0000000},
+    "srli": {"funct3": 0b101, "funct7": 0b0000000},
+    "srai": {"funct3": 0b101, "funct7": 0b0100000},
+}
+
 INSTRUCCIONES_B = {
     "beq": {"funct3": 0b000},
     "bne": {"funct3": 0b001},
