@@ -23,6 +23,11 @@ INSTRUCCIONES_B = {
 
 # --- FUNCIONES AUXILIARES DE PARSEO ---
 def obtener_numero_registro(reg_str):
+    """
+    Convierte un registro en formato de cadena (por ejemplo, "x5") a su número entero correspondiente.
+    @param reg_str: Cadena que representa el registro (por ejemplo, "x5").
+    @return: Número entero del registro (por ejemplo, 5).
+    """
     reg_str = reg_str.strip().lower()
     if not reg_str.startswith("x"):
         raise ValueError(f"Registro inválido: {reg_str}")
@@ -32,12 +37,24 @@ def obtener_numero_registro(reg_str):
     return num
 
 def limpiar_linea(linea):
+    """
+    Limpia una línea de código ensamblador eliminando comentarios y espacios innecesarios.
+    @param linea: Línea de código ensamblador.
+    @return: Línea limpia sin comentarios ni espacios al inicio o al final.
+    """
+    
     if "#" in linea:
         linea = linea.split("#")[0]
     return linea.strip()
 
 # --- CODIFICADORES POR FORMATO ---
 def codificar_tipo_r(mnemonico, partes):
+    """
+    Codifica una instrucción de tipo R (registro).
+    @param mnemonico: El nombre de la instrucción (por ejemplo, "add").
+    @param partes: Lista de partes de la instrucción (por ejemplo, ["add", "x1", "x2", "x3"]).
+    @return: Entero de 32 bits que representa la instrucción codificada.
+    """
     rd  = obtener_numero_registro(partes[1])
     rs1 = obtener_numero_registro(partes[2])
     rs2 = obtener_numero_registro(partes[3])
@@ -51,6 +68,12 @@ def codificar_tipo_r(mnemonico, partes):
     )
 
 def codificar_tipo_i(mnemonico, partes):
+    """
+    Codifica una instrucción de tipo I (inmediato).
+    @param mnemonico: El nombre de la instrucción (por ejemplo, "addi").
+    @param partes: Lista de partes de la instrucción (por ejemplo, ["addi", "x1", "x2", "5"]).
+    @return: Entero de 32 bits que representa la instrucción codificada.
+    """
     rd  = obtener_numero_registro(partes[1])
     rs1 = obtener_numero_registro(partes[2])
     imm = int(partes[3]) & 0xFFF
@@ -63,6 +86,14 @@ def codificar_tipo_i(mnemonico, partes):
     )
 
 def codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual):
+    """"
+    Codifica una instrucción de tipo B (branch).
+    @param mnemonico: El nombre de la instrucción (por ejemplo, "beq").
+    @param partes: Lista de partes de la instrucción (por ejemplo, ["beq", "x1", "x2", "label"]).
+    @param etiquetas: Diccionario que mapea etiquetas a direcciones de memoria.
+    @param pc_actual: La dirección de memoria actual de la instrucción.
+    @return: Entero de 32 bits que representa la instrucción codificada.
+    """
     rs1 = obtener_numero_registro(partes[1])
     rs2 = obtener_numero_registro(partes[2])
     destino = partes[3]
@@ -87,6 +118,11 @@ def codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual):
 
 # --- PASADAS DEL ENSAMBLADOR ---
 def mapear_etiquetas(lineas_codigo):
+    """
+    Mapea las etiquetas a sus direcciones de memoria.
+    Devuelve un diccionario de etiquetas y una lista de instrucciones limpias.
+    @param lineas_codigo: Lista de líneas de código ensamblador.
+    @return: (etiquetas, instrucciones_limpias)"""
     etiquetas = {}
     instrucciones_limpias = []
     pc = 0
@@ -108,6 +144,12 @@ def mapear_etiquetas(lineas_codigo):
     return etiquetas, instrucciones_limpias
 
 def traducir_instrucciones(etiquetas, instrucciones_limpias):
+    """
+    Traduce las instrucciones limpias a su representación binaria.
+    @param etiquetas: Diccionario que mapea etiquetas a direcciones de memoria.
+    @param instrucciones_limpias: Lista de tuplas (pc, linea) de instrucciones
+    @return: Lista de tuplas (pc, linea, codificacion) de instrucciones traducidas
+    """
     resultado = []
     for pc_actual, linea in instrucciones_limpias:
         partes = linea.replace(",", " ").split()
@@ -127,6 +169,12 @@ def traducir_instrucciones(etiquetas, instrucciones_limpias):
     return resultado 
 
 def ensamblar_programa(lineas_codigo):
+    """
+    Ensambla un programa dado en formato de lista de cadenas.
+    Devuelve una tupla con la tabla de etiquetas y la lista de instrucciones traducidas.
+    @param lineas_codigo: Lista de líneas de código ensamblador.
+    @return: (etiquetas, resultado) donde etiquetas es un diccionario de etiquetas y resultado es una lista de tuplas (pc, linea, codificacion) de instrucciones traducidas
+    """
     etiquetas, instrucciones_limpias = mapear_etiquetas(lineas_codigo)
     resultado = traducir_instrucciones(etiquetas, instrucciones_limpias)
     return etiquetas, resultado
