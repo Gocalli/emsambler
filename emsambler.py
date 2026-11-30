@@ -403,8 +403,21 @@ def codificar_tipo_j(mnemonico: str, partes: list, etiquetas: dict, pc_actual: i
         INSTRUCCIONES_J[mnemonico]["opcode"]
     )
 
+# FORMATO TIPO I - Salto indirecto por registro: jalr
+#  31                 20 19   15 14    12 11    7 6        0
+# +---------------------+-------+--------+-------+----------+
+# |     offset[11:0]    |  rs1  | funct3 |  rd   |  opcode  |
+# +---------------------+-------+--------+-------+----------+
+#         12 bits        5 bits   3 bits  5 bits    7 bits   (opcode = 1100111, funct3 = 000)
 def codificar_jalr(mnemonico: str, partes: list) -> int:
-    # Sintaxis: jalr rd, offset(rs1)
+    """
+    Codifica una instrucción de tipo I para salto indirecto por registro (jalr).
+    
+    Args:
+        mnemonico: Nombre de la instrucción, por ejemplo "jalr".
+        partes: Partes separadas de la instrucción. 
+    """
+    
     rd = obtener_numero_registro(partes[1])
     offset, rs1 = parsear_memoria(partes[2])
     imm = offset & 0xFFF
@@ -447,6 +460,34 @@ def mapear_etiquetas(lineas_codigo: list) -> tuple[dict, list]:
 
     return etiquetas, instrucciones_limpias
 
+def expandir_pseudo_instruccion(linea):
+    """Convierte pseudo-instrucciones en instrucciones reales RV32I."""
+    partes = linea.replace(",", " ").split()
+    mnemonico = partes[0].lower()
+
+    if mnemonico == "nop":
+        return "addi x0, x0, 0"
+    elif mnemonico == "mv":
+        # mv rd, rs -> addi rd, rs, 0
+        return f"addi {partes[1]}, {partes[2]}, 0"
+    elif mnemonico == "not":
+        # not rd, rs -> xori rd, rs, -1
+        return f"xori {partes[1]}, {partes[2]}, -1"
+    elif mnemonico == "neg":
+        # neg rd, rs -> sub rd, x0, rs
+        return f"sub {partes[1]}, x0, {partes[2]}"
+    elif mnemonico == "j":
+        # j etiqueta -> jal x0, etiqueta
+        return f"jal x0, {partes[1]}"
+    elif mnemonico == "jr":
+        # jr rs -> jalr x0, 0(rs)
+        return f"jalr x0, 0({partes[1]})"
+    elif mnemonico == "ret":
+        # ret -> jalr x0, 0(ra)
+        return "jalr x0, 0(ra)"
+
+    return linea
+
 def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list:
     """
     Traduce las instrucciones limpias a su representación binaria.
@@ -460,6 +501,7 @@ def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list
     """
     resultado = []
     for pc_actual, linea in instrucciones_limpias:
+        linea = expandir_pseudo_instruccion(linea)
         partes = linea.replace(",", " ").split()
         mnemonico = partes[0].lower()
 
