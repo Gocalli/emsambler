@@ -1,5 +1,6 @@
 import sys
 import os
+import re
              
 # --- TABLAS DE DEFINICIÓN ---
 INSTRUCCIONES_R = {
@@ -538,30 +539,196 @@ def expandir_pseudo_instruccion(linea: str) -> list[str]:
     elif mnemonico == "ret":
         # ret -> jalr x0, 0(ra)
         return ["jalr x0, 0(ra)"]
+    # --- Comparaciones con cero ---
+    elif mnemonico == "seqz":
+        # seqz rd, rs -> sltiu rd, rs, 1
+        return [f"sltiu {partes[1]}, {partes[2]}, 1"]
+    elif mnemonico == "snez":
+        # snez rd, rs -> sltu rd, x0, rs
+        return [f"sltu {partes[1]}, x0, {partes[2]}"]
+    elif mnemonico == "sltz":
+        # sltz rd, rs -> slt rd, rs, x0
+        return [f"slt {partes[1]}, {partes[2]}, x0"]
+    elif mnemonico == "sgtz":
+        # sgtz rd, rs -> slt rd, x0, rs
+        return [f"slt {partes[1]}, x0, {partes[2]}"]
+
+    # --- Bifurcaciones contra cero ---
+    elif mnemonico == "beqz":
+        # beqz rs, L -> beq rs, x0, L
+        return [f"beq {partes[1]}, x0, {partes[2]}"]
+    elif mnemonico == "bnez":
+        # bnez rs, L -> bne rs, x0, L
+        return [f"bne {partes[1]}, x0, {partes[2]}"]
+    elif mnemonico == "blez":
+        # blez rs, L -> bge x0, rs, L
+        return [f"bge x0, {partes[1]}, {partes[2]}"]
+    elif mnemonico == "bgez":
+        # bgez rs, L -> bge rs, x0, L
+        return [f"bge {partes[1]}, x0, {partes[2]}"]
+    elif mnemonico == "bltz":
+        # bltz rs, L -> blt rs, x0, L
+        return [f"blt {partes[1]}, x0, {partes[2]}"]
+    elif mnemonico == "bgtz":
+        # bgtz rs, L -> blt x0, rs, L
+        return [f"blt x0, {partes[1]}, {partes[2]}"]
+
+    # --- Bifurcaciones con los operandos invertidos ---
+    elif mnemonico == "bgt":
+        # bgt rs, rt, L -> blt rt, rs, L
+        return [f"blt {partes[2]}, {partes[1]}, {partes[3]}"]
+    elif mnemonico == "ble":
+        # ble rs, rt, L -> bge rt, rs, L
+        return [f"bge {partes[2]}, {partes[1]}, {partes[3]}"]
+    elif mnemonico == "bgtu":
+        # bgtu rs, rt, L -> bltu rt, rs, L
+        return [f"bltu {partes[2]}, {partes[1]}, {partes[3]}"]
+    elif mnemonico == "bleu":
+        # bleu rs, rt, L -> bgeu rt, rs, L
+        return [f"bgeu {partes[2]}, {partes[1]}, {partes[3]}"]
+
+    # --- Formas cortas de jal y jalr (un solo operando) ---
+    elif mnemonico == "jal" and len(partes) == 2:
+        # jal L -> jal x1, L
+        return [f"jal x1, {partes[1]}"]
+    elif mnemonico == "jalr" and len(partes) == 2 and "(" not in partes[1]:
+        # jalr rs -> jalr x1, 0(rs)
+        return [f"jalr x1, 0({partes[1]})"]
+
     elif mnemonico == "li":
         rd = partes[1]
         valor = int(partes[2], 0)
+
+        if valor < -0x80000000 or valor > 0xFFFFFFFF:
+            raise ValueError(f"Inmediato fuera de rango de 32 bits: {partes[2]}")
+
+        # El inmediato se interpreta como un valor de 32 bits con signo
+        # (por ejemplo, 0xFFFFFFFF equivale a -1)
+        if valor > 0x7FFFFFFF:
+            valor -= 0x100000000
 
         # Caso 1: Cabe en 12 bits con signo (-2048 a 2047) -> 1 sola instrucción
         if -2048 <= valor <= 2047:
             return [f"addi {rd}, x0, {valor}"]
 
-        # Caso 2: Número de 32 bits -> 2 instrucciones (lui + addi)
-        valor_32 = valor & 0xFFFFFFFF
-        baja = valor_32 & 0xFFF            # Últimos 12 bits
-        alta = (valor_32 >> 12) & 0xFFFFF  # Primeros 20 bits
+        alta, baja = separar_alta_baja(valor)
 
-        # Compensación de signo: si el bit 11 es 1 (baja >= 0x800), addi restará
-        if baja >= 0x800:
-            alta = (alta + 1) & 0xFFFFF
-            baja = baja - 0x1000           # Lo convertimos a su valor negativo (-2048..-1)
+        # Caso 2: La parte baja es 0 -> basta con lui
+        if baja == 0:
+            return [f"lui {rd}, {alta}"]
 
+        # Caso 3: Número de 32 bits -> 2 instrucciones (lui + addi)
         return [
             f"lui {rd}, {alta}",
             f"addi {rd}, {rd}, {baja}"
         ]
 
+    # --- Pseudo-instrucciones con símbolo (siempre 2 instrucciones) ---
+    # La dirección del símbolo aún no se conoce en esta pasada, así que se
+    # dejan los marcadores %hi(S) y %lo(S); resolver_simbolos los reemplaza
+    # por su valor en la segunda pasada.
+    elif mnemonico == "la":
+        # la rd, S -> auipc rd, hi ; addi rd, rd, lo
+        rd, simbolo = partes[1], partes[2]
+        return [
+            f"auipc {rd}, %hi({simbolo})",
+            f"addi {rd}, {rd}, %lo({simbolo})"
+        ]
+    elif mnemonico == "call":
+        # call L -> auipc x1, hi ; jalr x1, lo(x1)
+        return [
+            f"auipc x1, %hi({partes[1]})",
+            f"jalr x1, %lo({partes[1]})(x1)"
+        ]
+    elif mnemonico == "tail":
+        # tail L -> auipc x6, hi ; jalr x0, lo(x6)
+        return [
+            f"auipc x6, %hi({partes[1]})",
+            f"jalr x0, %lo({partes[1]})(x6)"
+        ]
+    elif mnemonico in INSTRUCCIONES_LOAD and len(partes) == 3 and es_simbolo(partes[2]):
+        # lw rd, S -> auipc rd, hi ; lw rd, lo(rd)
+        rd, simbolo = partes[1], partes[2]
+        return [
+            f"auipc {rd}, %hi({simbolo})",
+            f"{mnemonico} {rd}, %lo({simbolo})({rd})"
+        ]
+    elif mnemonico in INSTRUCCIONES_S and len(partes) == 4:
+        # sw rs, S, rt -> auipc rt, hi ; sw rs, lo(rt)
+        rs, simbolo, rt = partes[1], partes[2], partes[3]
+        return [
+            f"auipc {rt}, %hi({simbolo})",
+            f"{mnemonico} {rs}, %lo({simbolo})({rt})"
+        ]
+
     return [linea]
+
+def separar_alta_baja(valor: int) -> tuple[int, int]:
+    """
+    Separa un valor en los 20 bits superiores y los 12 inferiores.
+
+    La instrucción que suma la parte baja extiende su signo, así que se
+    suma 0x800 al calcular la parte alta para compensar cuando el bit 11
+    de la parte baja es 1.
+
+    Args:
+        valor: Valor de 32 bits con signo.
+
+    Returns:
+        Tupla (alta, baja): alta como campo de 20 bits sin signo y baja
+        en el rango -2048 a 2047.
+    """
+    alta = (valor + 0x800) >> 12
+    baja = valor - (alta << 12)
+    return alta & 0xFFFFF, baja
+
+def es_simbolo(operando: str) -> bool:
+    """
+    Indica si un operando es un símbolo y no un acceso a memoria o un número.
+
+    Args:
+        operando: Texto del operando, por ejemplo "dato", "8(sp)" o "12".
+
+    Returns:
+        True si el operando es el nombre de una etiqueta.
+    """
+    if "(" in operando:
+        return False
+    try:
+        int(operando, 0)
+        return False
+    except ValueError:
+        return True
+
+def resolver_simbolos(linea: str, etiquetas: dict, pc_actual: int) -> str:
+    """
+    Reemplaza los marcadores %hi(S) y %lo(S) por su valor numérico.
+
+    El valor es la distancia entre el símbolo y la instrucción auipc. El
+    marcador %hi va en el propio auipc; %lo va en la instrucción siguiente,
+    por eso su auipc está 4 bytes antes.
+
+    Args:
+        linea: Instrucción ya expandida.
+        etiquetas: Direcciones asociadas a cada etiqueta.
+        pc_actual: Dirección de memoria de la instrucción.
+
+    Returns:
+        La instrucción con los marcadores reemplazados.
+
+    Raises:
+        ValueError: Si el símbolo no está definido.
+    """
+    def reemplazar(coincidencia: re.Match) -> str:
+        parte, simbolo = coincidencia.group(1), coincidencia.group(2)
+        if simbolo not in etiquetas:
+            raise ValueError(f"Etiqueta no definida: {simbolo}")
+
+        pc_auipc = pc_actual if parte == "hi" else pc_actual - 4
+        alta, baja = separar_alta_baja(etiquetas[simbolo] - pc_auipc)
+        return str(alta if parte == "hi" else baja)
+
+    return re.sub(r"%(hi|lo)\(([^)]+)\)", reemplazar, linea)
 
 def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list:
     """
@@ -576,7 +743,9 @@ def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list
     """
     resultado = []
     for pc_actual, linea in instrucciones_limpias:
-        # La línea ya llega expandida desde mapear_etiquetas
+        # La línea ya llega expandida desde mapear_etiquetas; solo falta
+        # resolver los símbolos de la, call, tail y cargas/almacenamientos
+        linea = resolver_simbolos(linea, etiquetas, pc_actual)
         partes = linea.replace(",", " ").split()
         mnemonico = partes[0].lower()
 
