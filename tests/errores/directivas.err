@@ -1,0 +1,8 @@
+tests/errores/directivas.asm:2: error: la directiva .word solo se permite en el segmento .data
+tests/errores/directivas.asm:4: error: se esperaba un valor y se encontró ''
+tests/errores/directivas.asm:5: error: valor 256 fuera de rango [-128, 255]
+tests/errores/directivas.asm:6: error: se esperaba un valor y se encontró 'x'
+tests/errores/directivas.asm:7: error: la directiva .string espera un texto entre comillas
+tests/errores/directivas.asm:8: error: directiva desconocida '.espacio'
+tests/errores/directivas.asm:9: error: las instrucciones solo se permiten en el segmento .text
+tests/errores/directivas.asm:10: error: la directiva .text no recibe operandos

@@ -102,6 +102,18 @@ OPERANDOS_PSEUDO = {
     "bgt": 3, "ble": 3, "bgtu": 3, "bleu": 3,
 }
 
+# Dirección donde empieza cada segmento
+INICIO_TEXTO = 0x00000000
+INICIO_DATOS = 0x10000000
+
+# Directivas que reservan números en el segmento de datos:
+# cuántos bytes ocupa cada valor y qué rango de valores acepta
+DIRECTIVAS_DE_DATOS = {
+    ".word": {"bytes": 4, "minimo": -0x80000000, "maximo": 0xFFFFFFFF},
+    ".half": {"bytes": 2, "minimo": -0x8000,     "maximo": 0xFFFF},
+    ".byte": {"bytes": 1, "minimo": -0x80,       "maximo": 0xFF},
+}
+
 # --- MANEJO DE ERRORES ---
 class ErrorEnsamblado(Exception):
     """
@@ -179,8 +191,15 @@ def limpiar_linea(linea: str) -> str:
         Línea limpia sin comentario ni espacios al inicio o al final.
     """
     
-    if "#" in linea:
-        linea = linea.split("#")[0]
+    # El comentario empieza en el primer "#" que esté fuera de comillas,
+    # para no cortar una cadena como .string "a # b"
+    dentro_de_comillas = False
+    for posicion, caracter in enumerate(linea):
+        if caracter == '"':
+            dentro_de_comillas = not dentro_de_comillas
+        elif caracter == "#" and not dentro_de_comillas:
+            linea = linea[:posicion]
+            break
     return linea.strip()
 
 def parsear_memoria(operando_mem: str) -> tuple[int, int]:
@@ -604,13 +623,21 @@ def mapear_etiquetas(lineas_codigo: list, errores: list) -> tuple[dict, list]:
     etiquetas = {}
     linea_de_etiqueta = {}  # Dónde se definió cada etiqueta, para los mensajes
     instrucciones_limpias = []
-    pc = 0
+
+    # Cada segmento lleva su propio contador de dirección. Si el programa
+    # no tiene directivas, todo queda en el segmento de código.
+    segmento = "text"
+    pc = INICIO_TEXTO
+    direccion_datos = INICIO_DATOS
+
     for num_linea, linea in enumerate(lineas_codigo, start=1):
         linea = limpiar_linea(linea)
         if not linea:
             continue
 
-        if ":" in linea:
+        # Solo cuenta como etiqueta un ":" que esté antes de cualquier
+        # comilla, para no confundirse con .string "hora: 10"
+        if ":" in linea.split('"')[0]:
             partes_etiqueta = linea.split(":", 1)
             nombre_etiqueta = partes_etiqueta[0].strip()
             linea = partes_etiqueta[1].strip()
@@ -624,21 +651,97 @@ def mapear_etiquetas(lineas_codigo: list, errores: list) -> tuple[dict, list]:
                     f"(ya se definió en la línea {linea_de_etiqueta[nombre_etiqueta]})"
                 )
             else:
-                etiquetas[nombre_etiqueta] = pc
+                # La etiqueta toma la dirección del segmento en el que está
+                if segmento == "text":
+                    etiquetas[nombre_etiqueta] = pc
+                else:
+                    etiquetas[nombre_etiqueta] = direccion_datos
                 linea_de_etiqueta[nombre_etiqueta] = num_linea
 
-        if linea:
-            try:
-                expandidas = expandir_pseudo_instruccion(linea)
-            except ValueError as error:
-                registrar_error(errores, num_linea, str(error))
+        if not linea:
+            continue
+
+        try:
+            if linea.startswith("."):
+                # Una directiva puede cambiar de segmento o reservar datos
+                segmento, bytes_ocupados = procesar_directiva(linea, segmento)
+                direccion_datos += bytes_ocupados
                 continue
 
-            for pseudo_linea in expandidas:
-                instrucciones_limpias.append((pc, pseudo_linea, num_linea))
-                pc += 4
+            if segmento == "data":
+                raise ValueError("las instrucciones solo se permiten en el segmento .text")
+
+            expandidas = expandir_pseudo_instruccion(linea)
+        except ValueError as error:
+            registrar_error(errores, num_linea, str(error))
+            continue
+
+        for pseudo_linea in expandidas:
+            instrucciones_limpias.append((pc, pseudo_linea, num_linea))
+            pc += 4
 
     return etiquetas, instrucciones_limpias
+
+def procesar_directiva(linea: str, segmento: str) -> tuple[str, int]:
+    """
+    Interpreta una directiva (.text, .data, .word, .half, .byte, .string).
+
+    El contenido de los datos no se guarda: solo hace falta saber cuántos
+    bytes ocupa cada directiva para darle su dirección a las etiquetas.
+
+    Args:
+        linea: Directiva limpia, sin etiqueta ni comentario.
+        segmento: Segmento actual, "text" o "data".
+
+    Returns:
+        Tupla con el segmento en el que queda el programa y la cantidad
+        de bytes que la directiva ocupa en el segmento de datos.
+
+    Raises:
+        ValueError: Si la directiva no existe, está mal formada o aparece
+            fuera del segmento de datos.
+    """
+    # Se separa el nombre de la directiva del resto de la línea
+    nombre = linea.split()[0].lower()
+    resto = linea[len(nombre):].strip()
+
+    # .text y .data solo cambian de segmento
+    if nombre == ".text" or nombre == ".data":
+        if resto != "":
+            raise ValueError(f"la directiva {nombre} no recibe operandos")
+        return nombre[1:], 0
+
+    if nombre not in DIRECTIVAS_DE_DATOS and nombre != ".string":
+        raise ValueError(f"directiva desconocida '{nombre}'")
+
+    # Las demás directivas reservan datos
+    if segmento != "data":
+        raise ValueError(f"la directiva {nombre} solo se permite en el segmento .data")
+
+    if nombre == ".string":
+        # Debe ser un único texto entre comillas dobles
+        if len(resto) < 2 or not resto.startswith('"') or not resto.endswith('"'):
+            raise ValueError('la directiva .string espera un texto entre comillas')
+        texto = resto[1:-1]
+
+        # Una secuencia de escape como \n se escribe con dos caracteres
+        # pero ocupa un solo byte
+        texto = re.sub(r"\\.", "x", texto)
+
+        # Si queda una comilla en medio, había más de un texto
+        if '"' in texto:
+            raise ValueError('la directiva .string espera un solo texto entre comillas')
+
+        # La cadena termina en un byte 0
+        return segmento, len(texto.encode("utf-8")) + 1
+
+    # .word, .half y .byte: uno o más valores separados por comas
+    datos = DIRECTIVAS_DE_DATOS[nombre]
+    valores = resto.split(",")
+    for valor in valores:
+        parsear_inmediato(valor.strip(), datos["minimo"], datos["maximo"], "valor")
+
+    return segmento, len(valores) * datos["bytes"]
 
 def expandir_pseudo_instruccion(linea: str) -> list[str]:
     """

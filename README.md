@@ -56,6 +56,18 @@ Las pseudoinstrucciones que usan un símbolo (`la`, `call`, `tail` y las cargas
 y almacenamientos con símbolo) se expanden en la primera pasada con unos
 marcadores, `%hi(S)` y `%lo(S)`, que la segunda pasada reemplaza por su valor.
 
+### Segmentos y directivas
+
+La primera pasada lleva dos contadores de dirección: uno para el código, que
+empieza en `0x00000000`, y otro para los datos, que empieza en `0x10000000`.
+Las directivas `.text` y `.data` indican cuál de los dos se está usando, y
+una etiqueta toma la dirección del segmento en el que aparece.
+
+Las directivas `.word`, `.half`, `.byte` y `.string` solo avanzan el contador
+de datos según los bytes que ocupan. El contenido de los datos no se escribe
+en el archivo de salida; solo hace falta su tamaño para calcular las
+direcciones de las etiquetas.
+
 ## Pseudoinstrucciones de dos instrucciones
 
 ### Por qué `li`, `la` y `call` necesitan dos instrucciones
@@ -100,8 +112,8 @@ como -1. Entonces `hi` es `0x12346` en lugar de `0x12345`, y el resultado es
 La carpeta `tests/` contiene programas de prueba y sus salidas esperadas:
 
 - `tests/*.asm` con su `.hex`: `base.asm` cubre las 39 instrucciones base,
-  `pseudo.asm` todas las pseudoinstrucciones y `suma.asm` es el ejemplo del
-  enunciado.
+  `pseudo.asm` todas las pseudoinstrucciones, `datos.asm` las directivas y
+  las etiquetas de datos, y `suma.asm` es el ejemplo del enunciado.
 - `tests/errores/*.asm` con su `.err`: un archivo por cada tipo de error,
   con los mensajes que debe producir el ensamblador.
 
@@ -110,8 +122,3 @@ Para ejecutarlas todas, desde la raíz del repositorio:
 ```
 python tests/run_tests.py
 ```
-
-## Limitaciones
-
-Las directivas (`.text`, `.data`, `.word`, `.half`, `.byte`, `.string`)
-todavía no están implementadas.
