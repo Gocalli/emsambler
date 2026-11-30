@@ -5,13 +5,20 @@ import os
 INSTRUCCIONES_R = {
     "add": {"funct3": 0b000, "funct7": 0b0000000},
     "sub": {"funct3": 0b000, "funct7": 0b0100000},
+    "sll": {"funct3": 0b001, "funct7": 0b0000000},
+    "slt": {"funct3": 0b010, "funct7": 0b0000000},
+    "sltu": {"funct3": 0b011, "funct7": 0b0000000},
     "xor": {"funct3": 0b100, "funct7": 0b0000000},
+    "srl": {"funct3": 0b101, "funct7": 0b0000000},
+    "sra": {"funct3": 0b101, "funct7": 0b0100000},
     "or":  {"funct3": 0b110, "funct7": 0b0000000},
     "and": {"funct3": 0b111, "funct7": 0b0000000},
 }
 
 INSTRUCCIONES_I = {
     "addi": {"funct3": 0b000},
+    "slti": {"funct3": 0b010},
+    "sltiu": {"funct3": 0b011},
     "xori": {"funct3": 0b100},
     "ori":  {"funct3": 0b110},
     "andi": {"funct3": 0b111},
@@ -45,6 +52,8 @@ INSTRUCCIONES_B = {
     "bne": {"funct3": 0b001},
     "blt": {"funct3": 0b100},
     "bge": {"funct3": 0b101},
+    "bltu": {"funct3": 0b110},
+    "bgeu": {"funct3": 0b111},
 }
 
 INSTRUCCIONES_U = {
@@ -58,6 +67,12 @@ INSTRUCCIONES_J = {
 # TIPO I - Salto indirecto por registro (opcode = 0b1100111)
 INSTRUCCIONES_JALR = {
     "jalr": {"funct3": 0b000},
+}
+
+# TIPO I - Llamadas al sistema (opcode = 0b1110011, sin operandos)
+INSTRUCCIONES_SISTEMA = {
+    "ecall":  {"imm": 0b000000000000},
+    "ebreak": {"imm": 0b000000000001},
 }
 
 # Tabla de nombres ABI estándar de RISC-V
@@ -429,6 +444,34 @@ def codificar_jalr(mnemonico: str, partes: list) -> int:
         0b1100111
     )
 
+# FORMATO TIPO I - Llamadas al sistema: ecall, ebreak
+#  31                 20 19   15 14    12 11    7 6        0
+# +---------------------+-------+--------+-------+----------+
+# |      imm[11:0]      | 00000 |  000   | 00000 |  opcode  |
+# +---------------------+-------+--------+-------+----------+
+#         12 bits        5 bits   3 bits  5 bits    7 bits   (opcode = 1110011)
+def codificar_sistema(mnemonico: str, partes: list) -> int:
+    """
+    Codifica una instrucción de sistema (ecall o ebreak).
+
+    Args:
+        mnemonico: Nombre de la instrucción, por ejemplo "ecall".
+        partes: Partes separadas de la instrucción.
+
+    Returns:
+        Entero de 32 bits con la instrucción codificada.
+
+    Raises:
+        ValueError: Si la instrucción recibe operandos.
+    """
+    if len(partes) != 1:
+        raise ValueError(f"{mnemonico} no recibe operandos")
+
+    return (
+        (INSTRUCCIONES_SISTEMA[mnemonico]["imm"] << 20) |
+        0b1110011
+    )
+
 # --- PASADAS DEL ENSAMBLADOR ---
 def mapear_etiquetas(lineas_codigo: list) -> tuple[dict, list]:
     """
@@ -555,6 +598,8 @@ def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list
             cod = codificar_tipo_j(mnemonico, partes, etiquetas, pc_actual)
         elif mnemonico in INSTRUCCIONES_JALR:
             cod = codificar_jalr(mnemonico, partes)
+        elif mnemonico in INSTRUCCIONES_SISTEMA:
+            cod = codificar_sistema(mnemonico, partes)
 
         else:
             raise ValueError(f"Instrucción desconocida en 0x{pc_actual:02x}: {mnemonico}")
