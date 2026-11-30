@@ -397,7 +397,7 @@ def codificar_tipo_j(mnemonico: str, partes: list, etiquetas: dict, pc_actual: i
     )
 
 # --- PASADAS DEL ENSAMBLADOR ---
-def mapear_etiquetas(lineas_codigo):
+def mapear_etiquetas(lineas_codigo: list) -> tuple[dict, list]:
     """
     Mapea las etiquetas a sus direcciones de memoria.
 
@@ -427,7 +427,7 @@ def mapear_etiquetas(lineas_codigo):
 
     return etiquetas, instrucciones_limpias
 
-def traducir_instrucciones(etiquetas, instrucciones_limpias):
+def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list:
     """
     Traduce las instrucciones limpias a su representación binaria.
 
@@ -467,7 +467,7 @@ def traducir_instrucciones(etiquetas, instrucciones_limpias):
 
     return resultado 
 
-def ensamblar_programa(lineas_codigo):
+def ensamblar_programa(lineas_codigo: list) -> tuple[dict, list]:
     """
     Ensambla un programa dado en formato de lista de cadenas.
 
