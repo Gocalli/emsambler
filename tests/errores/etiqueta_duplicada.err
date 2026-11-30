@@ -1,0 +1,1 @@
+tests/errores/etiqueta_duplicada.asm:4: error: etiqueta 'bucle' duplicada (ya se definió en la línea 2)

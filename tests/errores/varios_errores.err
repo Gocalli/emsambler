@@ -1,0 +1,4 @@
+tests/errores/varios_errores.asm:3: error: se esperaba un inmediato y se encontró 'x3'
+tests/errores/varios_errores.asm:4: error: inmediato 4096 fuera de rango [-2048, 2047]
+tests/errores/varios_errores.asm:6: error: desplazamiento 32 fuera de rango [0, 31]
+tests/errores/varios_errores.asm:7: error: etiqueta 'nowhere' no definida

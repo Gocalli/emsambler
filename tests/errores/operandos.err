@@ -1,0 +1,4 @@
+tests/errores/operandos.asm:2: error: add espera 3 operando(s) y recibió 2
+tests/errores/operandos.asm:3: error: add espera 3 operando(s) y recibió 4
+tests/errores/operandos.asm:4: error: mv espera 2 operando(s) y recibió 1
+tests/errores/operandos.asm:5: error: ecall espera 0 operando(s) y recibió 1

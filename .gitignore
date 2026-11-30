@@ -1,2 +1,5 @@
 venv/
+__pycache__/
 *.hex
+# Las salidas esperadas de las pruebas sí se versionan
+!tests/*.hex

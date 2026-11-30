@@ -1,0 +1,1 @@
+tests/errores/salto_fuera_de_alcance.asm:3: error: destino del salto fuera de alcance: desplazamiento 4100 fuera de rango [-4096, 4094]

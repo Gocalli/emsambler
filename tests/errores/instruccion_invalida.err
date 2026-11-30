@@ -1,0 +1,2 @@
+tests/errores/instruccion_invalida.asm:3: error: instrucción desconocida 'mul'
+tests/errores/instruccion_invalida.asm:4: error: instrucción desconocida 'foo'

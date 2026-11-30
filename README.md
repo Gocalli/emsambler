@@ -95,6 +95,22 @@ Por ejemplo, para `li t0, 0x12345FFF` la parte baja `0xFFF` se interpreta
 como -1. Entonces `hi` es `0x12346` en lugar de `0x12345`, y el resultado es
 `0x12346000 - 1 = 0x12345FFF`.
 
+## Pruebas
+
+La carpeta `tests/` contiene programas de prueba y sus salidas esperadas:
+
+- `tests/*.asm` con su `.hex`: `base.asm` cubre las 39 instrucciones base,
+  `pseudo.asm` todas las pseudoinstrucciones y `suma.asm` es el ejemplo del
+  enunciado.
+- `tests/errores/*.asm` con su `.err`: un archivo por cada tipo de error,
+  con los mensajes que debe producir el ensamblador.
+
+Para ejecutarlas todas, desde la raíz del repositorio:
+
+```
+python tests/run_tests.py
+```
+
 ## Limitaciones
 
 Las directivas (`.text`, `.data`, `.word`, `.half`, `.byte`, `.string`)

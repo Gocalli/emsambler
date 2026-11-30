@@ -1,0 +1,3 @@
+tests/errores/registro_inexistente.asm:2: error: registro inexistente 'x32'
+tests/errores/registro_inexistente.asm:3: error: registro inexistente 't7'
+tests/errores/registro_inexistente.asm:4: error: registro inexistente 'x40'

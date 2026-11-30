@@ -1,0 +1,6 @@
+tests/errores/inmediato_fuera_de_rango.asm:2: error: inmediato 4096 fuera de rango [-2048, 2047]
+tests/errores/inmediato_fuera_de_rango.asm:4: error: inmediato -2049 fuera de rango [-2048, 2047]
+tests/errores/inmediato_fuera_de_rango.asm:5: error: desplazamiento 32 fuera de rango [0, 31]
+tests/errores/inmediato_fuera_de_rango.asm:6: error: desplazamiento 2048 fuera de rango [-2048, 2047]
+tests/errores/inmediato_fuera_de_rango.asm:7: error: inmediato 1048576 fuera de rango [0, 1048575]
+tests/errores/inmediato_fuera_de_rango.asm:8: error: inmediato 8589934591 fuera de rango [-2147483648, 4294967295]

@@ -1,0 +1,4 @@
+tests/errores/tipo_operando.asm:2: error: se esperaba un inmediato y se encontró 'x3'
+tests/errores/tipo_operando.asm:3: error: se esperaba un desplazamiento y se encontró 't0'
+tests/errores/tipo_operando.asm:4: error: se esperaba un inmediato y se encontró 't1'
+tests/errores/tipo_operando.asm:5: error: registro inexistente '5'
