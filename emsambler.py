@@ -1,3 +1,6 @@
+import sys
+import os
+             
 # --- TABLAS DE DEFINICIÓN ---
 INSTRUCCIONES_R = {
     "add": {"funct3": 0b000, "funct7": 0b0000000},
@@ -51,6 +54,10 @@ INSTRUCCIONES_U = {
 
 INSTRUCCIONES_J = {
     "jal": {"opcode": 0b1101111},
+}
+# TIPO I - Salto indirecto por registro (opcode = 0b1100111)
+INSTRUCCIONES_JALR = {
+    "jalr": {"funct3": 0b000},
 }
 
 # Tabla de nombres ABI estándar de RISC-V
@@ -396,6 +403,19 @@ def codificar_tipo_j(mnemonico: str, partes: list, etiquetas: dict, pc_actual: i
         INSTRUCCIONES_J[mnemonico]["opcode"]
     )
 
+def codificar_jalr(mnemonico: str, partes: list) -> int:
+    # Sintaxis: jalr rd, offset(rs1)
+    rd = obtener_numero_registro(partes[1])
+    offset, rs1 = parsear_memoria(partes[2])
+    imm = offset & 0xFFF
+    return (
+        (imm << 20) |
+        (rs1 << 15) |
+        (INSTRUCCIONES_JALR[mnemonico]["funct3"] << 12) |
+        (rd  << 7)  |
+        0b1100111
+    )
+
 # --- PASADAS DEL ENSAMBLADOR ---
 def mapear_etiquetas(lineas_codigo: list) -> tuple[dict, list]:
     """
@@ -459,6 +479,8 @@ def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list
             cod = codificar_tipo_u(mnemonico, partes)
         elif mnemonico in INSTRUCCIONES_J:
             cod = codificar_tipo_j(mnemonico, partes, etiquetas, pc_actual)
+        elif mnemonico in INSTRUCCIONES_JALR:
+            cod = codificar_jalr(mnemonico, partes)
 
         else:
             raise ValueError(f"Instrucción desconocida en 0x{pc_actual:02x}: {mnemonico}")
@@ -481,28 +503,50 @@ def ensamblar_programa(lineas_codigo: list) -> tuple[dict, list]:
     resultado = traducir_instrucciones(etiquetas, instrucciones_limpias)
     return etiquetas, resultado
 
-# --- PRUEBA ---
-programa = [
-    "addi sp, sp, -8      # Reserva 8 bytes en la pila (x2)",
-    "sw   ra, 4(sp)       # Guarda la dirección de retorno (x1) en la pila",
-    "addi a0, zero, 10    # Carga 10 en el primer argumento (x10)",
-    "lui x5, 0x12345      # Carga 0x12345000 en x5",
-    "jal x1, bucle        # Guarda dirección de retorno en x1 y salta a 'bucle'",
-    "sw x1, 12(x2)   # Guarda x1 en la dirección [x2 + 12]",
-    "lw x3, -4(x2)   # Carga en x3 desde la dirección [x2 - 4]",
-    "slli x3, x1, 2   # Multiplica x1 por 4",
-    "srli x4, x1, 2   # Divide x1 entre 4 (lógico: funct7 = 0000000)",
-    "srai x5, x1, 2   # Divide x1 entre 4 (aritmético: funct7 = 0100000)",
-    "addi x1, x0, 3      # Contador = 3",
-    "bucle:",
-    "addi x1, x1, -1     # Resta 1 al contador",
-    "bne  x1, x0, bucle  # Si x1 != 0, vuelve a 'bucle'",
-    "add  x2, x1, x0     # Fin del programa"
-]
 
-tabla_etiquetas, binario_final = ensamblar_programa(programa)
+def leer_archivo_asm(ruta_entrada):
+    """Lee un archivo .asm y devuelve una lista con todas sus líneas."""
+    with open(ruta_entrada, "r", encoding="utf-8") as archivo:
+        return archivo.readlines()
+    
+def guardar_archivo_hex(binario_final, ruta_hex):
+    """Exporta las instrucciones ensambladas a un archivo .hex (8 dígitos por línea)."""
+    with open(ruta_hex, "w", encoding="utf-8") as f_hex:
+        for pc, inst, cod in binario_final:
+            f_hex.write(f"{cod:08x}\n")
+def main():
+    # Verificamos que el usuario pase al menos el archivo .asm
+    if len(sys.argv) < 2:
+        print("Uso correcto: python ensamblador.py <entrada.asm> [salida.hex]")
+        sys.exit(1)
 
-print("Tabla de símbolos (Etiquetas):", tabla_etiquetas)
-print("-" * 65)
-for pc, inst, cod in binario_final: 
-    print(f"0x{pc:02x} | {inst:<22} | 0x{cod:08x}")
+    archivo_asm = sys.argv[1]
+
+    # Si pasó un segundo argumento, lo usamos; si no, generamos <nombre>.hex automáticamente
+    if len(sys.argv) >= 3:
+        archivo_hex = sys.argv[2]
+    else:
+        nombre_base = os.path.splitext(archivo_asm)[0]
+        archivo_hex = f"{nombre_base}.hex"
+
+    try:
+        lineas = leer_archivo_asm(archivo_asm)
+        etiquetas, binario_final = ensamblar_programa(lineas)
+        guardar_archivo_hex(binario_final, archivo_hex)
+
+        print(f"Ensamblado exitoso: '{archivo_asm}' -> '{archivo_hex}'")
+        print("Etiquetas encontradas:", etiquetas)
+        print("-" * 65)
+        for pc, inst, cod in binario_final:
+            print(f"0x{pc:04x} | {inst:<25} | 0x{cod:08x}")
+
+    except FileNotFoundError:
+        print(f"Error: No se encontró el archivo '{archivo_asm}'.")
+    except ValueError as error:
+        print(f"Error de sintaxis en ensamblador: {error}")
+
+if __name__ == "__main__":
+    main()
+
+
+           
