@@ -141,13 +141,76 @@ def parsear_memoria(operando_mem: str) -> tuple[int, int]:
         Tupla (offset, rs1) donde offset es un entero y rs1 es el número del registro.
     """
     partes = operando_mem.replace(")", "").split("(")
-    
+
     if len(partes) != 2:
         raise ValueError(f"Formato de memoria inválido (esperado offset(rs1)): {operando_mem}")
-    
-    offset = int(partes[0], 0)
+
+    # Si se omite el desplazamiento, como en "(sp)", se asume 0
+    if partes[0] == "":
+        offset = 0
+    else:
+        offset = parsear_inmediato(partes[0], -2048, 2047, "desplazamiento")
     rs1 = obtener_numero_registro(partes[1])
     return offset, rs1
+
+def parsear_inmediato(texto: str, minimo: int, maximo: int, nombre: str = "inmediato") -> int:
+    """
+    Convierte un inmediato escrito como texto a entero y valida su rango.
+
+    Acepta decimal (-12, 42), hexadecimal (0xFF) y binario (0b1010).
+
+    Args:
+        texto: Inmediato tal como aparece en el programa.
+        minimo: Menor valor permitido.
+        maximo: Mayor valor permitido.
+        nombre: Cómo llamar al valor en el mensaje de error.
+
+    Returns:
+        Valor entero del inmediato.
+
+    Raises:
+        ValueError: Si el texto no es un número o está fuera de rango.
+    """
+    try:
+        valor = int(texto, 0)
+    except ValueError:
+        raise ValueError(f"se esperaba un {nombre} y se encontró '{texto}'") from None
+
+    if valor < minimo or valor > maximo:
+        raise ValueError(f"{nombre} {valor} fuera de rango [{minimo}, {maximo}]")
+    return valor
+
+def calcular_salto(destino: str, etiquetas: dict, pc_actual: int, minimo: int, maximo: int) -> int:
+    """
+    Calcula el desplazamiento de un salto o bifurcación y valida su alcance.
+
+    Args:
+        destino: Etiqueta de destino, o un desplazamiento numérico.
+        etiquetas: Direcciones asociadas a cada etiqueta.
+        pc_actual: Dirección de memoria de la instrucción que salta.
+        minimo: Menor desplazamiento que cabe en el formato.
+        maximo: Mayor desplazamiento que cabe en el formato.
+
+    Returns:
+        Desplazamiento relativo al PC de la instrucción.
+
+    Raises:
+        ValueError: Si la etiqueta no existe, el destino está demasiado
+            lejos o el desplazamiento es impar.
+    """
+    if destino in etiquetas:
+        offset = etiquetas[destino] - pc_actual
+    else:
+        try:
+            offset = int(destino, 0)
+        except ValueError:
+            raise ValueError(f"etiqueta '{destino}' no definida") from None
+
+    if offset < minimo or offset > maximo:
+        raise ValueError(f"destino del salto fuera de alcance: desplazamiento {offset} fuera de rango [{minimo}, {maximo}]")
+    if offset % 2 != 0:
+        raise ValueError(f"el desplazamiento del salto debe ser par: {offset}")
+    return offset
 
 # --- CODIFICADORES POR FORMATO ---
 
@@ -199,7 +262,7 @@ def codificar_tipo_i(mnemonico: str, partes: list) -> int:
     """
     rd  = obtener_numero_registro(partes[1])
     rs1 = obtener_numero_registro(partes[2])
-    imm = int(partes[3]) & 0xFFF
+    imm = parsear_inmediato(partes[3], -2048, 2047) & 0xFFF
     return (
         (imm << 20) |
         (rs1 << 15) |
@@ -227,11 +290,8 @@ def codificar_tipo_i_shift(mnemonico: str, partes: list) -> int:
     """
     rd    = obtener_numero_registro(partes[1])
     rs1   = obtener_numero_registro(partes[2])
-    shamt = int(partes[3], 0)
-
-    # Validamos que el desplazamiento esté entre 0 y 31 (5 bits)
-    if shamt < 0 or shamt > 31:
-        raise ValueError(f"Desplazamiento fuera de rango (0-31): {shamt}")
+    # El desplazamiento debe estar entre 0 y 31 (5 bits)
+    shamt = parsear_inmediato(partes[3], 0, 31, "desplazamiento")
 
     return (
         (INSTRUCCIONES_I_SHIFT[mnemonico]["funct7"] << 25) |
@@ -260,10 +320,8 @@ def codificar_load(mnemonico: str, partes: list) -> int:
     """
     # Sintaxis: lw rd, offset(rs1)
     rd = obtener_numero_registro(partes[1])
+    # parsear_memoria ya valida que el offset quepa en 12 bits
     offset, rs1 = parsear_memoria(partes[2])
-
-    if offset < -2048 or offset > 2047:
-        raise ValueError(f"Offset fuera de rango (-2048 a 2047): {offset}")
 
     imm = offset & 0xFFF
     return (
@@ -291,10 +349,8 @@ def codificar_tipo_s(mnemonico: str, partes: list) -> int:
         Entero de 32 bits con la instrucción codificada.
     """
     rs2 = obtener_numero_registro(partes[1])
+    # parsear_memoria ya valida que el offset quepa en 12 bits
     offset, rs1 = parsear_memoria(partes[2])
-
-    if offset < -2048 or offset > 2047:
-        raise ValueError(f"Offset fuera de rango (-2048 a 2047): {offset}")
 
     imm = offset & 0xFFF
 
@@ -335,7 +391,8 @@ def codificar_tipo_b(mnemonico: str, partes: list, etiquetas: dict, pc_actual: i
     rs2 = obtener_numero_registro(partes[2])
     destino = partes[3]
 
-    offset = etiquetas[destino] - pc_actual if destino in etiquetas else int(destino)
+    # 13 bits con signo; el bit 0 no se almacena
+    offset = calcular_salto(destino, etiquetas, pc_actual, -4096, 4094)
 
     imm_12   = (offset >> 12) & 0x1
     imm_10_5 = (offset >> 5)  & 0x3F
@@ -371,7 +428,8 @@ def codificar_tipo_u(mnemonico: str, partes: list) -> int:
     """
     # Sintaxis: lui rd, imm20
     rd    = obtener_numero_registro(partes[1])
-    imm20 = int(partes[2], 0) & 0xFFFFF  # Máscara de 20 bits (cinco F)
+    # El operando es el valor de los 20 bits superiores (0 a 0xFFFFF)
+    imm20 = parsear_inmediato(partes[2], 0, 0xFFFFF)
 
     return (
         (imm20 << 12) |
@@ -402,7 +460,8 @@ def codificar_tipo_j(mnemonico: str, partes: list, etiquetas: dict, pc_actual: i
     rd = obtener_numero_registro(partes[1])
     destino = partes[2]
 
-    offset = etiquetas[destino] - pc_actual if destino in etiquetas else int(destino, 0)
+    # 21 bits con signo; el bit 0 no se almacena
+    offset = calcular_salto(destino, etiquetas, pc_actual, -1048576, 1048574)
 
     # Extraemos los 4 bloques del offset usando nuestra regla (>> X) & MASCARA
     imm_20    = (offset >> 20) & 0x1
@@ -722,7 +781,7 @@ def resolver_simbolos(linea: str, etiquetas: dict, pc_actual: int) -> str:
     def reemplazar(coincidencia: re.Match) -> str:
         parte, simbolo = coincidencia.group(1), coincidencia.group(2)
         if simbolo not in etiquetas:
-            raise ValueError(f"Etiqueta no definida: {simbolo}")
+            raise ValueError(f"etiqueta '{simbolo}' no definida")
 
         pc_auipc = pc_actual if parte == "hi" else pc_actual - 4
         alta, baja = separar_alta_baja(etiquetas[simbolo] - pc_auipc)
