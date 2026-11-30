@@ -457,35 +457,44 @@ def mapear_etiquetas(lineas_codigo: list) -> tuple[dict, list]:
         if linea:
             for pseudo_linea in expandir_pseudo_instruccion(linea):
                 instrucciones_limpias.append((pc, pseudo_linea))
-            pc += 4
+                pc += 4
 
     return etiquetas, instrucciones_limpias
 
-def expandir_pseudo_instruccion(linea):
-    """Convierte pseudo-instrucciones en instrucciones reales RV32I."""
+def expandir_pseudo_instruccion(linea: str) -> list[str]:
+    """
+    Convierte pseudo-instrucciones en instrucciones reales RV32I.
+
+    Args:
+        linea: Instrucción limpia, sin etiqueta ni comentario.
+
+    Returns:
+        Lista con una o más instrucciones reales. Si la línea no es una
+        pseudo-instrucción, la lista contiene la misma línea.
+    """
     partes = linea.replace(",", " ").split()
     mnemonico = partes[0].lower()
 
     if mnemonico == "nop":
-        return "addi x0, x0, 0"
+        return ["addi x0, x0, 0"]
     elif mnemonico == "mv":
         # mv rd, rs -> addi rd, rs, 0
-        return f"addi {partes[1]}, {partes[2]}, 0"
+        return [f"addi {partes[1]}, {partes[2]}, 0"]
     elif mnemonico == "not":
         # not rd, rs -> xori rd, rs, -1
-        return f"xori {partes[1]}, {partes[2]}, -1"
+        return [f"xori {partes[1]}, {partes[2]}, -1"]
     elif mnemonico == "neg":
         # neg rd, rs -> sub rd, x0, rs
-        return f"sub {partes[1]}, x0, {partes[2]}"
+        return [f"sub {partes[1]}, x0, {partes[2]}"]
     elif mnemonico == "j":
         # j etiqueta -> jal x0, etiqueta
-        return f"jal x0, {partes[1]}"
+        return [f"jal x0, {partes[1]}"]
     elif mnemonico == "jr":
         # jr rs -> jalr x0, 0(rs)
-        return f"jalr x0, 0({partes[1]})"
+        return [f"jalr x0, 0({partes[1]})"]
     elif mnemonico == "ret":
         # ret -> jalr x0, 0(ra)
-        return "jalr x0, 0(ra)"
+        return ["jalr x0, 0(ra)"]
     elif mnemonico == "li":
         rd = partes[1]
         valor = int(partes[2], 0)
@@ -524,7 +533,7 @@ def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list
     """
     resultado = []
     for pc_actual, linea in instrucciones_limpias:
-        linea = expandir_pseudo_instruccion(linea)
+        # La línea ya llega expandida desde mapear_etiquetas
         partes = linea.replace(",", " ").split()
         mnemonico = partes[0].lower()
 
