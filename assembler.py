@@ -90,6 +90,61 @@ ALIAS_REGISTROS = {
     "t3": 28, "t4": 29, "t5": 30, "t6": 31,
 }
 
+# Cantidad de operandos que espera cada pseudo-instrucción. Las formas
+# cortas de jal/jalr y las cargas/almacenamientos con símbolo no están
+# aquí porque comparten nombre con una instrucción base.
+OPERANDOS_PSEUDO = {
+    "nop": 0, "ret": 0,
+    "j": 1, "jr": 1, "call": 1, "tail": 1,
+    "mv": 2, "not": 2, "neg": 2, "li": 2, "la": 2,
+    "seqz": 2, "snez": 2, "sltz": 2, "sgtz": 2,
+    "beqz": 2, "bnez": 2, "blez": 2, "bgez": 2, "bltz": 2, "bgtz": 2,
+    "bgt": 3, "ble": 3, "bgtu": 3, "bleu": 3,
+}
+
+# --- MANEJO DE ERRORES ---
+class ErrorEnsamblado(Exception):
+    """
+    Agrupa todos los errores encontrados al ensamblar un programa.
+
+    Attributes:
+        errores: Lista de tuplas (número de línea, descripción).
+    """
+    def __init__(self, errores: list):
+        super().__init__(f"{len(errores)} error(es) de ensamblado")
+        self.errores = errores
+
+def registrar_error(errores: list, num_linea: int, mensaje: str) -> None:
+    """
+    Añade un error a la lista, sin repetirlo si ya estaba.
+
+    Una pseudo-instrucción de dos instrucciones puede producir el mismo
+    error dos veces en la misma línea; solo se reporta una.
+
+    Args:
+        errores: Lista donde se acumulan los errores.
+        num_linea: Número de línea del archivo fuente.
+        mensaje: Descripción del problema.
+    """
+    if (num_linea, mensaje) not in errores:
+        errores.append((num_linea, mensaje))
+
+def verificar_operandos(mnemonico: str, partes: list, cantidad: int) -> None:
+    """
+    Comprueba que una instrucción tenga la cantidad correcta de operandos.
+
+    Args:
+        mnemonico: Nombre de la instrucción.
+        partes: Partes separadas de la instrucción (incluye el mnemónico).
+        cantidad: Número de operandos que espera la instrucción.
+
+    Raises:
+        ValueError: Si sobran o faltan operandos.
+    """
+    recibidos = len(partes) - 1
+    if recibidos != cantidad:
+        raise ValueError(f"{mnemonico} espera {cantidad} operando(s) y recibió {recibidos}")
+
 # --- FUNCIONES AUXILIARES DE PARSEO ---
 def obtener_numero_registro(reg_str: str) -> int:
     """
@@ -108,12 +163,10 @@ def obtener_numero_registro(reg_str: str) -> int:
     
     if reg_str in ALIAS_REGISTROS:
         return ALIAS_REGISTROS[reg_str]
-    if not reg_str.startswith("x"):
-        raise ValueError(f"Registro inválido: {reg_str}")
-    num = int(reg_str[1:])
-    if num < 0 or num > 31:
-        raise ValueError(f"Registro fuera de rango (0-31): {reg_str}")
-    return num
+    # Solo se acepta "x" seguido de dígitos: x0 a x31
+    if not re.fullmatch(r"x[0-9]+", reg_str) or int(reg_str[1:]) > 31:
+        raise ValueError(f"registro inexistente '{reg_str}'")
+    return int(reg_str[1:])
 
 def limpiar_linea(linea: str) -> str:
     """
@@ -140,17 +193,20 @@ def parsear_memoria(operando_mem: str) -> tuple[int, int]:
     Returns:
         Tupla (offset, rs1) donde offset es un entero y rs1 es el número del registro.
     """
-    partes = operando_mem.replace(")", "").split("(")
+    # Debe tener la forma texto(texto), con ambos paréntesis
+    coincidencia = re.fullmatch(r"([^()]*)\(([^()]+)\)", operando_mem)
 
-    if len(partes) != 2:
-        raise ValueError(f"Formato de memoria inválido (esperado offset(rs1)): {operando_mem}")
+    if coincidencia is None:
+        raise ValueError(f"se esperaba desplazamiento(registro) y se encontró '{operando_mem}'")
+
+    texto_offset, texto_registro = coincidencia.groups()
 
     # Si se omite el desplazamiento, como en "(sp)", se asume 0
-    if partes[0] == "":
+    if texto_offset == "":
         offset = 0
     else:
-        offset = parsear_inmediato(partes[0], -2048, 2047, "desplazamiento")
-    rs1 = obtener_numero_registro(partes[1])
+        offset = parsear_inmediato(texto_offset, -2048, 2047, "desplazamiento")
+    rs1 = obtener_numero_registro(texto_registro)
     return offset, rs1
 
 def parsear_inmediato(texto: str, minimo: int, maximo: int, nombre: str = "inmediato") -> int:
@@ -533,20 +589,23 @@ def codificar_sistema(mnemonico: str, partes: list) -> int:
     )
 
 # --- PASADAS DEL ENSAMBLADOR ---
-def mapear_etiquetas(lineas_codigo: list) -> tuple[dict, list]:
+def mapear_etiquetas(lineas_codigo: list, errores: list) -> tuple[dict, list]:
     """
     Mapea las etiquetas a sus direcciones de memoria.
 
     Args:
         lineas_codigo: Líneas del código ensamblador.
+        errores: Lista donde se acumulan los errores encontrados.
 
     Returns:
-        Una tupla con el diccionario de etiquetas y las instrucciones limpias.
+        Una tupla con el diccionario de etiquetas y las instrucciones
+        limpias, como tuplas (pc, texto, número de línea del archivo).
     """
     etiquetas = {}
+    linea_de_etiqueta = {}  # Dónde se definió cada etiqueta, para los mensajes
     instrucciones_limpias = []
     pc = 0
-    for linea in lineas_codigo:
+    for num_linea, linea in enumerate(lineas_codigo, start=1):
         linea = limpiar_linea(linea)
         if not linea:
             continue
@@ -554,12 +613,29 @@ def mapear_etiquetas(lineas_codigo: list) -> tuple[dict, list]:
         if ":" in linea:
             partes_etiqueta = linea.split(":", 1)
             nombre_etiqueta = partes_etiqueta[0].strip()
-            etiquetas[nombre_etiqueta] = pc
             linea = partes_etiqueta[1].strip()
 
+            if not re.fullmatch(r"[A-Za-z_.$][A-Za-z0-9_.$]*", nombre_etiqueta):
+                registrar_error(errores, num_linea, f"nombre de etiqueta inválido '{nombre_etiqueta}'")
+            elif nombre_etiqueta in etiquetas:
+                registrar_error(
+                    errores, num_linea,
+                    f"etiqueta '{nombre_etiqueta}' duplicada "
+                    f"(ya se definió en la línea {linea_de_etiqueta[nombre_etiqueta]})"
+                )
+            else:
+                etiquetas[nombre_etiqueta] = pc
+                linea_de_etiqueta[nombre_etiqueta] = num_linea
+
         if linea:
-            for pseudo_linea in expandir_pseudo_instruccion(linea):
-                instrucciones_limpias.append((pc, pseudo_linea))
+            try:
+                expandidas = expandir_pseudo_instruccion(linea)
+            except ValueError as error:
+                registrar_error(errores, num_linea, str(error))
+                continue
+
+            for pseudo_linea in expandidas:
+                instrucciones_limpias.append((pc, pseudo_linea, num_linea))
                 pc += 4
 
     return etiquetas, instrucciones_limpias
@@ -576,7 +652,12 @@ def expandir_pseudo_instruccion(linea: str) -> list[str]:
         pseudo-instrucción, la lista contiene la misma línea.
     """
     partes = linea.replace(",", " ").split()
+    if not partes:
+        raise ValueError(f"línea mal formada '{linea}'")
     mnemonico = partes[0].lower()
+
+    if mnemonico in OPERANDOS_PSEUDO:
+        verificar_operandos(mnemonico, partes, OPERANDOS_PSEUDO[mnemonico])
 
     if mnemonico == "nop":
         return ["addi x0, x0, 0"]
@@ -656,10 +737,7 @@ def expandir_pseudo_instruccion(linea: str) -> list[str]:
 
     elif mnemonico == "li":
         rd = partes[1]
-        valor = int(partes[2], 0)
-
-        if valor < -0x80000000 or valor > 0xFFFFFFFF:
-            raise ValueError(f"Inmediato fuera de rango de 32 bits: {partes[2]}")
+        valor = parsear_inmediato(partes[2], -0x80000000, 0xFFFFFFFF)
 
         # El inmediato se interpreta como un valor de 32 bits con signo
         # (por ejemplo, 0xFFFFFFFF equivale a -1)
@@ -789,52 +867,87 @@ def resolver_simbolos(linea: str, etiquetas: dict, pc_actual: int) -> str:
 
     return re.sub(r"%(hi|lo)\(([^)]+)\)", reemplazar, linea)
 
-def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list:
+def codificar_instruccion(linea: str, etiquetas: dict, pc_actual: int) -> tuple[str, int]:
+    """
+    Codifica una instrucción real ya expandida.
+
+    Args:
+        linea: Texto de la instrucción.
+        etiquetas: Direcciones asociadas a cada etiqueta.
+        pc_actual: Dirección de memoria de la instrucción.
+
+    Returns:
+        Tupla con el texto final de la instrucción y su codificación.
+
+    Raises:
+        ValueError: Si la instrucción no existe o sus operandos son incorrectos.
+    """
+    # Falta resolver los símbolos de la, call, tail y cargas/almacenamientos
+    linea = resolver_simbolos(linea, etiquetas, pc_actual)
+    partes = linea.replace(",", " ").split()
+    mnemonico = partes[0].lower()
+
+    if mnemonico in INSTRUCCIONES_R:
+        verificar_operandos(mnemonico, partes, 3)
+        cod = codificar_tipo_r(mnemonico, partes)
+    elif mnemonico in INSTRUCCIONES_I:
+        verificar_operandos(mnemonico, partes, 3)
+        cod = codificar_tipo_i(mnemonico, partes)
+    elif mnemonico in INSTRUCCIONES_I_SHIFT:
+        verificar_operandos(mnemonico, partes, 3)
+        cod = codificar_tipo_i_shift(mnemonico, partes)
+    elif mnemonico in INSTRUCCIONES_LOAD:
+        verificar_operandos(mnemonico, partes, 2)
+        cod = codificar_load(mnemonico, partes)
+    elif mnemonico in INSTRUCCIONES_S:
+        verificar_operandos(mnemonico, partes, 2)
+        cod = codificar_tipo_s(mnemonico, partes)
+    elif mnemonico in INSTRUCCIONES_B:
+        verificar_operandos(mnemonico, partes, 3)
+        cod = codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual)
+    elif mnemonico in INSTRUCCIONES_U:
+        verificar_operandos(mnemonico, partes, 2)
+        cod = codificar_tipo_u(mnemonico, partes)
+    elif mnemonico in INSTRUCCIONES_J:
+        verificar_operandos(mnemonico, partes, 2)
+        cod = codificar_tipo_j(mnemonico, partes, etiquetas, pc_actual)
+    elif mnemonico in INSTRUCCIONES_JALR:
+        verificar_operandos(mnemonico, partes, 2)
+        cod = codificar_jalr(mnemonico, partes)
+    elif mnemonico in INSTRUCCIONES_SISTEMA:
+        verificar_operandos(mnemonico, partes, 0)
+        cod = codificar_sistema(mnemonico, partes)
+    else:
+        raise ValueError(f"instrucción desconocida '{mnemonico}'")
+
+    return linea, cod
+
+def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list, errores: list) -> list:
     """
     Traduce las instrucciones limpias a su representación binaria.
 
     Args:
         etiquetas: Direcciones asociadas a cada etiqueta.
-        instrucciones_limpias: Tuplas con contador de programa y texto.
+        instrucciones_limpias: Tuplas con contador de programa, texto y
+            número de línea del archivo.
+        errores: Lista donde se acumulan los errores encontrados.
 
     Returns:
         Lista de tuplas con contador de programa, instrucción y codificación.
     """
     resultado = []
-    for pc_actual, linea in instrucciones_limpias:
-        # La línea ya llega expandida desde mapear_etiquetas; solo falta
-        # resolver los símbolos de la, call, tail y cargas/almacenamientos
-        linea = resolver_simbolos(linea, etiquetas, pc_actual)
-        partes = linea.replace(",", " ").split()
-        mnemonico = partes[0].lower()
-
-        if mnemonico in INSTRUCCIONES_R:
-            cod = codificar_tipo_r(mnemonico, partes)
-        elif mnemonico in INSTRUCCIONES_I:
-            cod = codificar_tipo_i(mnemonico, partes)
-        elif mnemonico in INSTRUCCIONES_I_SHIFT:          
-            cod = codificar_tipo_i_shift(mnemonico, partes)
-        elif mnemonico in INSTRUCCIONES_LOAD:
-            cod = codificar_load(mnemonico, partes)
-        elif mnemonico in INSTRUCCIONES_S:
-            cod = codificar_tipo_s(mnemonico, partes)
-        elif mnemonico in INSTRUCCIONES_B:
-            cod = codificar_tipo_b(mnemonico, partes, etiquetas, pc_actual)
-        elif mnemonico in INSTRUCCIONES_U:
-            cod = codificar_tipo_u(mnemonico, partes)
-        elif mnemonico in INSTRUCCIONES_J:
-            cod = codificar_tipo_j(mnemonico, partes, etiquetas, pc_actual)
-        elif mnemonico in INSTRUCCIONES_JALR:
-            cod = codificar_jalr(mnemonico, partes)
-        elif mnemonico in INSTRUCCIONES_SISTEMA:
-            cod = codificar_sistema(mnemonico, partes)
-
-        else:
-            raise ValueError(f"Instrucción desconocida en 0x{pc_actual:02x}: {mnemonico}")
+    for pc_actual, linea, num_linea in instrucciones_limpias:
+        # Si una instrucción falla se anota el error y se sigue con las
+        # demás, para reportar todos los errores del archivo
+        try:
+            linea, cod = codificar_instruccion(linea, etiquetas, pc_actual)
+        except ValueError as error:
+            registrar_error(errores, num_linea, str(error))
+            continue
 
         resultado.append((pc_actual, linea, cod))
 
-    return resultado 
+    return resultado
 
 def ensamblar_programa(lineas_codigo: list) -> tuple[dict, list]:
     """
@@ -845,9 +958,17 @@ def ensamblar_programa(lineas_codigo: list) -> tuple[dict, list]:
 
     Returns:
         Una tupla con la tabla de etiquetas y las instrucciones traducidas.
+
+    Raises:
+        ErrorEnsamblado: Si el programa tiene al menos un error. Contiene
+            todos los errores encontrados, ordenados por línea.
     """
-    etiquetas, instrucciones_limpias = mapear_etiquetas(lineas_codigo)
-    resultado = traducir_instrucciones(etiquetas, instrucciones_limpias)
+    errores = []
+    etiquetas, instrucciones_limpias = mapear_etiquetas(lineas_codigo, errores)
+    resultado = traducir_instrucciones(etiquetas, instrucciones_limpias, errores)
+
+    if errores:
+        raise ErrorEnsamblado(sorted(errores))
     return etiquetas, resultado
 
 
@@ -864,7 +985,7 @@ def guardar_archivo_hex(binario_final, ruta_hex):
 def main():
     # Verificamos que el usuario pase al menos el archivo .asm
     if len(sys.argv) < 2:
-        print("Uso correcto: python ensamblador.py <entrada.asm> [salida.hex]")
+        print("Uso correcto: python assembler.py <entrada.asm> [salida.hex]", file=sys.stderr)
         sys.exit(1)
 
     archivo_asm = sys.argv[1]
@@ -887,10 +1008,16 @@ def main():
         for pc, inst, cod in binario_final:
             print(f"0x{pc:04x} | {inst:<25} | 0x{cod:08x}")
 
-    except FileNotFoundError:
-        print(f"Error: No se encontró el archivo '{archivo_asm}'.")
-    except ValueError as error:
-        print(f"Error de sintaxis en ensamblador: {error}")
+    except OSError as error:
+        # No se pudo leer la entrada o escribir la salida
+        print(f"{error.filename}: error: {error.strerror}", file=sys.stderr)
+        sys.exit(1)
+    except ErrorEnsamblado as error:
+        # Un mensaje por error, con el formato archivo:línea: error: descripción.
+        # No se genera el archivo de salida y se termina con código distinto de 0.
+        for num_linea, mensaje in error.errores:
+            print(f"{archivo_asm}:{num_linea}: error: {mensaje}", file=sys.stderr)
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
