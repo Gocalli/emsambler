@@ -455,7 +455,8 @@ def mapear_etiquetas(lineas_codigo: list) -> tuple[dict, list]:
             linea = partes_etiqueta[1].strip()
 
         if linea:
-            instrucciones_limpias.append((pc, linea))
+            for pseudo_linea in expandir_pseudo_instruccion(linea):
+                instrucciones_limpias.append((pc, pseudo_linea))
             pc += 4
 
     return etiquetas, instrucciones_limpias
@@ -485,8 +486,30 @@ def expandir_pseudo_instruccion(linea):
     elif mnemonico == "ret":
         # ret -> jalr x0, 0(ra)
         return "jalr x0, 0(ra)"
+    elif mnemonico == "li":
+        rd = partes[1]
+        valor = int(partes[2], 0)
 
-    return linea
+        # Caso 1: Cabe en 12 bits con signo (-2048 a 2047) -> 1 sola instrucción
+        if -2048 <= valor <= 2047:
+            return [f"addi {rd}, x0, {valor}"]
+
+        # Caso 2: Número de 32 bits -> 2 instrucciones (lui + addi)
+        valor_32 = valor & 0xFFFFFFFF
+        baja = valor_32 & 0xFFF            # Últimos 12 bits
+        alta = (valor_32 >> 12) & 0xFFFFF  # Primeros 20 bits
+
+        # Compensación de signo: si el bit 11 es 1 (baja >= 0x800), addi restará
+        if baja >= 0x800:
+            alta = (alta + 1) & 0xFFFFF
+            baja = baja - 0x1000           # Lo convertimos a su valor negativo (-2048..-1)
+
+        return [
+            f"lui {rd}, {alta}",
+            f"addi {rd}, {rd}, {baja}"
+        ]
+
+    return [linea]
 
 def traducir_instrucciones(etiquetas: dict, instrucciones_limpias: list) -> list:
     """
